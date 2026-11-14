@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="claude:viewport-fit-sides" content="cover">
+  <title>Daily Spend Log</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app">
+  <header>
+    <div class="mnav" id="mnav">
+      <button type="button" data-go="-1" aria-label="Previous month">‹</button>
+      <h1 id="month"></h1>
+      <button type="button" data-go="1" aria-label="Next month">›</button>
+    </div>
+    <h1 class="ptitle" id="ptitle" hidden></h1>
+    <div class="tot" id="tot">
+      <div><span>Income</span><b id="inc" class="inc"></b></div>
+      <div><span>Spent</span><b id="exp" class="exp"></b></div>
+      <div><span>Balance</span><b id="bal"></b></div>
+    </div>
+    <div class="tabs" id="subtabs" role="tablist" hidden>
+      <button type="button" role="tab" data-sub="daily">Daily</button>
+      <button type="button" role="tab" data-sub="cal">Calendar</button>
+    </div>
+  </header>
+
+  <div class="filters" id="filters" hidden>
+    <input id="q" type="search" placeholder="Search notes, #tags, categories or amounts" aria-label="Search entries" autocomplete="off">
+    <div class="frow">
+      <select id="ftype" class="sel" aria-label="Type">
+        <option value="all">All types</option>
+        <option value="expense">Expenses</option>
+        <option value="income">Income</option>
+      </select>
+      <select id="fcat" class="sel" aria-label="Category"></select>
+      <select id="fscope" class="sel" aria-label="Period">
+        <option value="month">Month shown</option>
+        <option value="all">All months</option>
+      </select>
+    </div>
+    <div class="tagbar" id="ftagbar" hidden></div>
+    <button type="button" class="link" id="fclr" hidden>Clear filters</button>
+  </div>
+
+  <main id="view"></main>
+  <div class="add" id="addwrap"><button type="button" id="add">+ Add entry</button></div>
+</div>
+
+<nav aria-label="Main">
+  <div>
+    <button type="button" data-page="dash">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z"/></svg>
+      Dashboard
+    </button>
+    <button type="button" data-page="tx">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+      Transactions
+    </button>
+    <button type="button" data-page="report">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
+      Report
+    </button>
+    <button type="button" data-page="profile">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></svg>
+      Profile
+    </button>
+  </div>
+</nav>
+
+<!-- Entry Bottom Sheet -->
+<div class="scrim" id="sheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <h2 id="sheet-title">New entry</h2>
+    <div class="seg">
+      <button type="button" data-type="expense">Expense</button>
+      <button type="button" data-type="income">Income</button>
+    </div>
+    <label class="f" for="amt">Amount<input id="amt" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+    <div>
+      <small>Category</small>
+      <div class="chips" id="chips" style="margin-top:6px"></div>
+    </div>
+    <label class="f" for="date">Date<input id="date" type="date"></label>
+    <label class="f" for="acct" id="acctf">Account<select id="acct" class="sel"></select></label>
+    <label class="f" for="note">
+      Note &amp; #tags (optional)
+      <input id="note" maxlength="100" autocomplete="off" placeholder="Lunch with team #work #reimbursable">
+    </label>
+    <div class="qtags" id="qtags">
+      <button type="button" class="qtag" data-addtag="#work">#work</button>
+      <button type="button" class="qtag" data-addtag="#personal">#personal</button>
+      <button type="button" class="qtag" data-addtag="#reimbursable">#reimbursable</button>
+      <button type="button" class="qtag" data-addtag="#recurring">#recurring</button>
+    </div>
+    <p class="err" id="err" role="alert"></p>
+    <button type="button" class="go" id="save">Save</button>
+    <div class="two">
+      <button type="button" class="danger" id="del" hidden>Delete</button>
+      <button type="button" id="cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Account Bottom Sheet -->
+<div class="scrim" id="asheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="asheet-title">
+    <h2 id="asheet-title">New account</h2>
+    <div class="seg">
+      <button type="button" data-kind="asset">Asset</button>
+      <button type="button" data-kind="liability">Liability</button>
+    </div>
+    <label class="f" for="aname">Name<input id="aname" maxlength="40" autocomplete="off" placeholder="Bank account"></label>
+    <label class="f" for="aopen">Starting balance<input id="aopen" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+    <small>Entries you log to this account change its balance. For a liability, spending raises what you owe.</small>
+    <p class="err" id="aerr" role="alert"></p>
+    <button type="button" class="go" id="asave">Save account</button>
+    <div class="two">
+      <button type="button" class="danger" id="adel" hidden>Delete</button>
+      <button type="button" id="acancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Monthly & Category Budgets Bottom Sheet -->
+<div class="scrim" id="bsheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="bsheet-title">
+    <h2 id="bsheet-title">Monthly budgets</h2>
+    <label class="f" for="bamt">Overall spending limit per month<input id="bamt" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+    <small>Applies to every month. The bar turns orange at 80% and red once you pass the limit.</small>
+    <div class="bcat-sec">
+      <small>Category limits (optional)</small>
+      <div id="bcatlist" class="bcatlist"></div>
+    </div>
+    <p class="err" id="berr" role="alert"></p>
+    <button type="button" class="go" id="bsave">Save budgets</button>
+    <div class="two">
+      <button type="button" class="danger" id="bdel" hidden>Remove all budgets</button>
+      <button type="button" id="bcancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
