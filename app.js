@@ -28,6 +28,14 @@ const loadObj = k => {
   }
 };
 
+const THEMES = ['system', 'light', 'dark'];
+let theme = THEMES.includes(ls.get('theme')) ? ls.get('theme') : 'system';
+const applyTheme = () => {
+  if (theme === 'system') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.dataset.theme = theme;
+};
+applyTheme();
+
 // Strict number parsing & entry validation
 const num = s => {
   const t = String(s).trim().replace(/,/g, '');
@@ -382,6 +390,7 @@ function profile() {
     <div class="dh"><span>Settings &amp; Data</span></div>
     <div class="card pad">
       <label class="f" for="cur">Currency<select id="cur" class="sel">${CUR.map(c => `<option${c === cur ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="f" for="theme" style="margin-top:12px">Theme<select id="theme" class="sel">${THEMES.map(t => `<option value="${t}"${t === theme ? ' selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label>
       <div class="data-btns">
         <button type="button" id="exp-csv">Export CSV</button>
         <button type="button" id="exp-json">Backup JSON</button>
@@ -796,6 +805,7 @@ $('#q').addEventListener('input', e => { fq = e.target.value; render(); });
 document.addEventListener('change', e => {
   const id = e.target.id, v = e.target.value;
   if (id === 'cur') { cur = CUR.includes(v) ? v : 'KRW'; ls.set('cur', cur); render(); }
+  else if (id === 'theme') { theme = THEMES.includes(v) ? v : 'system'; ls.set('theme', theme); applyTheme(); render(); }
   else if (id === 'ftype') { ftype = ['expense', 'income'].includes(v) ? v : 'all'; render(); }
   else if (id === 'fcat') { fcat = v; render(); }
   else if (id === 'fscope') { fscope = v === 'all' ? 'all' : 'month'; render(); }
@@ -839,7 +849,7 @@ render();
       const allSets = rows(s);
       const d = allSets.find(x => x.id === 'budget');
       bud = d && +d.amount > 0 ? +d.amount : 0;
-      const cb = allSets.find(x => x.id === 'catBudgets');
+      const cb = allSets.find(x => x.id === 'catBuds');
       if (cb) { const { id, ...rest } = cb; catBuds = rest; } else catBuds = {};
       render();
     }, back);
