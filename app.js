@@ -544,8 +544,8 @@ function downloadFile(filename, content, mime) {
 }
 
 function exportCSV() {
-  const rows = D.tx.length ? D.tx : all();
-  const accMap = Object.fromEntries(accounts().map(a => [a.id, a.name]));
+  const rows = D.tx;
+  const accMap = Object.fromEntries(D.acc.map(a => [a.id, a.name]));
   const header = ['Date', 'Type', 'Category', 'Amount', 'Currency', 'Account', 'Tags', 'Note'];
   const csvRows = [header.join(',')];
   rows.forEach(t => {
@@ -564,14 +564,14 @@ function exportCSV() {
     csvRows.push(cols.join(','));
   });
   const stamp = iso(now.getFullYear(), now.getMonth(), now.getDate());
-  downloadFile(`daily-spend-log-${stamp}.csv`, '\uFEFF' + csvRows.join('\n'), 'text/csv;charset=utf-8;');
+  downloadFile(`pulselog-${stamp}.csv`, '\uFEFF' + csvRows.join('\n'), 'text/csv;charset=utf-8;');
   backupNotice = `Exported ${rows.length} entries to CSV.`;
   render();
 }
 
 function exportJSON() {
   const payload = {
-    app: 'Daily Spend Log',
+    app: 'Pulselog',
     version: 3,
     exportedAt: new Date().toISOString(),
     currency: cur,
@@ -582,7 +582,7 @@ function exportJSON() {
     categories: D.cat
   };
   const stamp = iso(now.getFullYear(), now.getMonth(), now.getDate());
-  downloadFile(`daily-spend-backup-${stamp}.json`, JSON.stringify(payload, null, 2), 'application/json');
+  downloadFile(`pulselog-backup-${stamp}.json`, JSON.stringify(payload, null, 2), 'application/json');
   backupNotice = 'Full JSON backup downloaded.';
   render();
 }

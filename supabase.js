@@ -86,7 +86,7 @@ export function requireLogin() {
     const box = document.createElement('div')
     box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#fff);color:var(--fg,#000);padding:16px'
     box.innerHTML = `<form id="lf" style="width:100%;max-width:320px;display:grid;gap:10px;font:16px system-ui">
-      <h2 style="margin:0">Daily Spend Log</h2>
+      <h2 style="margin:0">Pulselog</h2>
       <input id="le" type="email" placeholder="Email" required autocomplete="email" style="padding:12px;font:inherit">
       <input id="lp" type="password" placeholder="Password (6+ characters)" required minlength="6" autocomplete="current-password" style="padding:12px;font:inherit">
       <button type="submit" style="padding:12px;font:inherit">Sign in</button>
