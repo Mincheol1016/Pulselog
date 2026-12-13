@@ -644,7 +644,7 @@ $('#birth').addEventListener('change', e => {
   try { localStorage.setItem(BIRTH_KEY, birth); } catch (err) { /* ignore */ }
   renderProfile();
 });
-$('#birth').closest('.birth').addEventListener('click', () => { try { $('#birth').showPicker(); } catch (e) { $('#birth').focus(); } });
+$('#birth').closest('.birth').addEventListener('click', () => openPicker($('#birth')));
 
 function download(name, text, type) {
   const a = document.createElement('a');
@@ -782,6 +782,15 @@ $('#suBirth').addEventListener('input', e => {
   paintSetup();
 });
 $('#suBirth').addEventListener('blur', () => paintSetup(true));
+// Calendar button opens the browser's date picker; typing YYYY-MM-DD still works.
+const openPicker = input => { try { input.showPicker(); } catch (e) { input.focus(); } };
+$('#suCal').addEventListener('click', () => {
+  const pk = $('#suPicker');
+  pk.max = TODAY;
+  pk.value = checkDate($('#suBirth').value) ? '' : $('#suBirth').value;
+  openPicker(pk);
+});
+$('#suPicker').addEventListener('change', e => { $('#suBirth').value = e.target.value; paintSetup(true); });
 setupForm.addEventListener('change', e => { if (e.target.name === 'sucur') paintSetup(); });
 setupForm.addEventListener('submit', e => {
   e.preventDefault();
@@ -1029,6 +1038,7 @@ f.tag.addEventListener('keydown', e => {
   if (['Enter', ',', ' '].includes(e.key)) { e.preventDefault(); addTag(f.tag.value); }
   else if (e.key === 'Backspace' && !f.tag.value && tags.length) { tags.pop(); paintTags(); }
 });
+f.date.addEventListener('click', () => openPicker(f.date));
 f.tag.addEventListener('blur', () => { if (f.tag.value.trim()) addTag(f.tag.value); });
 $('#tagBox').addEventListener('click', e => {
   const x = e.target.closest('button[data-i]');

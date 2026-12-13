@@ -115,7 +115,9 @@
     <div class="setup-row">
       <div class="field">
         <label for="suBirth">Full birthdate</label>
-        <div class="input icon-input"><input id="suBirth" inputmode="numeric" maxlength="10" autocomplete="bday" placeholder="YYYY-MM-DD" aria-describedby="eSuBirth suHint"><svg class="ic ic-16"><use href="#i-calendar"/></svg></div>
+        <div class="input icon-input"><input id="suBirth" inputmode="numeric" maxlength="10" autocomplete="bday" placeholder="YYYY-MM-DD" aria-describedby="eSuBirth suHint">
+          <button type="button" class="cal-btn" id="suCal" aria-label="Pick birthdate from calendar"><svg class="ic ic-16"><use href="#i-calendar"/></svg>
+            <input type="date" class="picker-proxy" id="suPicker" min="1900-01-01" tabindex="-1" aria-hidden="true"></button></div>
         <span class="err" id="eSuBirth"></span>
         <span class="muted-11" id="suHint">YYYY-MM-DD</span>
       </div>

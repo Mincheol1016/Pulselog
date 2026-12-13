@@ -524,3 +524,7 @@ body[data-gate] .app, body[data-gate] .fab-area, body[data-gate] .tabbar { displ
 .limit-row .cat-name { font-size: 13px; }
 .limit-row .money { width: 150px; flex: none; padding: 8px 10px; }
 .limit-row.invalid .money { border-color: var(--exp); }
+.cal-btn { position: relative; display: flex; padding: 4px; margin: -4px; border-radius: 6px; color: var(--muted); }
+.cal-btn:hover { color: var(--accent); }
+/* Invisible native date input under the calendar button, so showPicker() opens beside it. */
+.picker-proxy { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; border: 0; padding: 0; }
