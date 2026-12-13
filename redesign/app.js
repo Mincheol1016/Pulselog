@@ -866,9 +866,8 @@ $('#addBtn').addEventListener('click', () => openSheet());
 $('#headAdd').addEventListener('click', () => openSheet());
 
 /* ============ Bottom sheets (shared) ============ */
-let opener = null;
 function openDialog(d) {
-  opener = document.activeElement;
+  d.opener = document.activeElement;   // per dialog, so stacked sheets each return focus
   d.classList.remove('closing');
   d.style.transform = '';
   d.showModal();
@@ -897,7 +896,7 @@ function twoTap(btn, onConfirm) {
   });
 }
 document.querySelectorAll('dialog.sheet').forEach(d => {
-  d.addEventListener('close', () => { if (opener && opener.isConnected) opener.focus(); });
+  d.addEventListener('close', () => { if (d.opener && d.opener.isConnected) d.opener.focus(); });
   d.addEventListener('cancel', e => { e.preventDefault(); closeDialog(d); });   // Esc
   d.addEventListener('click', e => { if (e.target === d) closeDialog(d); });    // scrim
   d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeDialog(d)));
@@ -946,7 +945,9 @@ function setCur(cur) {
 function fillAccs(selected) {
   f.acc.innerHTML = '<option value="">No account</option>' +
     accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)} · ${a.cur}</option>`).join('');
+  f.acc.innerHTML += '<option value="__new">+ Add account…</option>';
   f.acc.value = accounts.some(a => a.id === selected) ? selected : '';
+  f.acc.dataset.prev = f.acc.value;
 }
 
 function fillCats(type, selected) {
@@ -1031,7 +1032,15 @@ form.addEventListener('change', e => {
   if (e.target.name === 'type') fillCats(typeVal(), f.cat.value);
   if (e.target === f.cat) syncCat();
   if (e.target === f.cur) setCur(f.cur.value);
-  if (e.target === f.acc) { const a = accounts.find(x => x.id === f.acc.value); if (a) setCur(a.cur); }
+  if (e.target === f.acc && f.acc.value === '__new') {
+    // Open the New account sheet over the entry; the entry keeps what's typed and picks the new account on save.
+    f.acc.value = f.acc.dataset.prev || '';
+    openAcc(null, a => { fillAccs(a.id); setCur(a.cur); });
+  } else if (e.target === f.acc) {
+    f.acc.dataset.prev = f.acc.value;
+    const a = accounts.find(x => x.id === f.acc.value);
+    if (a) setCur(a.cur);
+  }
 });
 f.amount.addEventListener('input', () => typed(f.amount, f.cur.value));
 f.tag.addEventListener('keydown', e => {
@@ -1098,8 +1107,10 @@ function fillKinds(side, kind) {
   $('#aKind').innerHTML = opts.map(([id, k]) => `<option value="${id}">${k.label}</option>`).join('');
   $('#aKind').value = opts.some(([id]) => id === kind) ? kind : opts[0][0];
 }
-function openAcc(a) {
+let accSaved = null;
+function openAcc(a, onSaved) {
   accEditing = a || null;
+  accSaved = onSaved || null;
   clearErrors();
   accForm.elements.side.value = a ? a.side : 'asset';
   fillKinds(accForm.elements.side.value, a && a.kind);
@@ -1136,6 +1147,7 @@ accForm.addEventListener('submit', e => {
   const data = { name, side: sideVal(), kind: $('#aKind').value, cur, opening: parseAmount($('#aBalance').value, cur) };
   if (accEditing) Object.assign(accEditing, data);
   else accounts.push({ id: 'ua' + Date.now().toString(36), ...data });
+  if (accSaved) accSaved(accEditing || accounts[accounts.length - 1]);
   persistAcc();
   render();
   closeDialog(accSheet);
