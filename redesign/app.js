@@ -4,8 +4,29 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
-const krw = n => (n < 0 ? '−' : '') + '₩' + Math.abs(Math.round(n)).toLocaleString('en-US');
-const compact = n => '₩' + new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+
+/* ============ Currencies ============ */
+// Amounts are stored in the currency they were paid in; totals convert to the main currency.
+const CURS = ['KRW', 'USD', 'EUR', 'JPY'];
+const DEC = c => (c === 'KRW' || c === 'JPY' ? 0 : 2);
+const RATE_KEY = 'pulselog.v2.rates', MAIN_KEY = 'pulselog.v2.main';
+// Units per 1 EUR. shortcut: approximate offline fallback, replaced by live ECB rates when online.
+const FALLBACK = { EUR: 1, USD: 1.16, KRW: 1700, JPY: 180 };
+const okRates = r => r && CURS.every(c => Number.isFinite(r[c]) && r[c] > 0);
+let rateInfo = (() => { try { return JSON.parse(localStorage.getItem(RATE_KEY)); } catch (e) { return null; } })();
+if (!rateInfo || !okRates(rateInfo.rates)) rateInfo = { rates: FALLBACK, date: '' };
+let MAIN = (() => { try { return localStorage.getItem(MAIN_KEY); } catch (e) { return null; } })();
+if (!CURS.includes(MAIN)) MAIN = 'KRW';
+const conv = (n, from, to = MAIN) => (from === to ? n : (n / rateInfo.rates[from]) * rateInfo.rates[to]);
+const toMain = t => conv(t.amount, t.cur);
+const fmtCache = {};
+const nf = (cur, compact) => fmtCache[cur + compact] ||= new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol',
+  ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : {}) });
+const money = (n, cur = MAIN) => (n < 0 && Math.abs(n) >= 10 ** -DEC(cur) / 2 ? '−' : '') + nf(cur).format(Math.abs(n));
+const compact = n => nf(MAIN, true).format(n);
+const sym = c => nf(c).format(0).replace(/[\d.,\s]/g, '');
+const roundCur = (n, cur) => Math.round(n * 10 ** DEC(cur)) / 10 ** DEC(cur);
+const plain = (n, cur) => n.toLocaleString('en-US', { minimumFractionDigits: DEC(cur), maximumFractionDigits: DEC(cur) });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ym = (y, m) => `${y}-${pad(m + 1)}`;            // m is 0-based
@@ -16,7 +37,7 @@ const shortDate = iso => { const [, m, d] = iso.split('-'); return `${MONTHS[+m 
 const TODAY = '2026-06-18';
 const [TY, TM, TD] = TODAY.split('-').map(Number);
 
-/* ============ Categories & budgets (KRW) ============ */
+/* ============ Categories & budgets (set in KRW, shown in the main currency) ============ */
 const CATS = {
   expense: [
     { id: 'housing', name: 'Housing', budget: 1000000 },
@@ -34,7 +55,7 @@ const CATS = {
 const ALL_CATS = [...CATS.expense, ...CATS.income];
 const catOf = id => ALL_CATS.find(c => c.id === id) || CATS.expense[4];
 const color = id => `var(--c-${id})`;
-const BUDGET_TOTAL = CATS.expense.reduce((a, c) => a + c.budget, 0);
+const budgetTotal = () => CATS.expense.reduce((a, c) => a + conv(c.budget, 'KRW'), 0);   // budgets are set in KRW
 const ALERT = 0.8;
 
 /* Bills that repeat every month on a fixed day. */
@@ -57,8 +78,6 @@ const JUNE = [
   [4, 'expense', 'other', 'Pharmacy', 12800, ['health', 'reimbursable']],
   [5, 'expense', 'housing', 'Building maintenance', 118000, ['utilities', 'recurring']],
   [5, 'expense', 'food', 'Noon Kitchen', 9500, ['lunch']],
-  [6, 'expense', 'food', 'Chicken & beer', 38000, ['friends']],
-  [7, 'expense', 'shopping', 'Daiso', 14500, ['home']],
   [8, 'expense', 'food', 'Corner Market', 41200, ['groceries']],
   [9, 'expense', 'transport', 'Kakao T', 13400, ['taxi', 'reimbursable'], 'Client visit'],
   [9, 'expense', 'food', 'Station Café', 4800, ['coffee']],
@@ -79,6 +98,14 @@ const JUNE = [
   [18, 'expense', 'food', 'Corner Market', 28700, ['groceries'], 'Weekly groceries'],
   [18, 'expense', 'food', 'Little Finch Café', 5200, ['coffee']],
 ];
+// Paid abroad, kept in the currency they were paid in: [day, type, category, merchant, amount, tags, note, currency, account]
+const ABROAD = [
+  [6, 'expense', 'food', 'Ichiran Ramen', 1290, ['travel'], 'Tokyo weekend', 'JPY', 'a7'],
+  [6, 'expense', 'transport', 'Suica top-up', 3000, ['travel'], '', 'JPY', 'a7'],
+  [7, 'expense', 'shopping', 'Don Quijote', 4380, ['travel'], '', 'JPY', 'a7'],
+  [7, 'expense', 'food', 'Blue Bottle Coffee', 680, ['coffee', 'travel'], '', 'JPY', 'a7'],
+  [12, 'expense', 'shopping', 'Amazon', 34.99, ['online'], 'Phone case', 'USD', 'a6'],
+];
 
 // Small seeded PRNG so Jan–May look the same on every load.
 const rng = seed => () => {
@@ -90,8 +117,8 @@ const rng = seed => () => {
 
 function sampleData() {
   const out = [];
-  const add = (m, d, type, cat, merchant, amount, tags = [], note = '') =>
-    out.push({ id: 's' + (out.length + 1), date: `2026-${pad(m)}-${pad(d)}`, type, cat, merchant, amount, tags, note });
+  const add = (m, d, type, cat, merchant, amount, tags = [], note = '', cur = 'KRW', acc = '') =>
+    out.push({ id: 's' + (out.length + 1), date: `2026-${pad(m)}-${pad(d)}`, type, cat, merchant, amount, cur, acc, tags, note });
 
   for (let m = 1; m <= 5; m++) {
     const r = rng(m * 97);
@@ -114,7 +141,9 @@ function sampleData() {
       if (r() < 0.07) add(m, d, 'expense', 'transport', 'Kakao T', (8 + Math.floor(r() * 10)) * 1000, ['taxi']);
     }
   }
-  JUNE.forEach(([d, ...rest]) => add(6, d, ...rest));
+  // Only June is linked to accounts: earlier months are already in the opening balances.
+  ABROAD.forEach(([d, ...rest]) => add(6, d, ...rest));
+  JUNE.forEach(([d, type, cat, merchant, amount, tags, note]) => add(6, d, type, cat, merchant, amount, tags, note, 'KRW', cat === 'shopping' ? 'a4' : 'a1'));
   return out;
 }
 
@@ -133,16 +162,31 @@ const KINDS = {
   card: { label: 'Credit card', icon: 'card', side: 'liability' },
   loan: { label: 'Loan', icon: 'loan', side: 'liability' },
 };
+// The balance is the opening balance plus every entry linked to the account.
 const sampleAccounts = () => [
-  { id: 'a1', name: 'Checking', side: 'asset', kind: 'cash', balance: 3480000 },
-  { id: 'a2', name: 'Savings', side: 'asset', kind: 'savings', balance: 12500000 },
-  { id: 'a3', name: 'Investment account', side: 'asset', kind: 'invest', balance: 8600000 },
-  { id: 'a4', name: 'Credit card', side: 'liability', kind: 'card', balance: 1240000 },
-  { id: 'a5', name: 'Student loan', side: 'liability', kind: 'loan', balance: 5600000 },
+  { id: 'a1', name: 'Checking', side: 'asset', kind: 'cash', cur: 'KRW', opening: 691400 },
+  { id: 'a2', name: 'Savings', side: 'asset', kind: 'savings', cur: 'KRW', opening: 12500000 },
+  { id: 'a3', name: 'Investment account', side: 'asset', kind: 'invest', cur: 'KRW', opening: 8600000 },
+  { id: 'a4', name: 'Credit card', side: 'liability', kind: 'card', cur: 'KRW', opening: 1059100 },
+  { id: 'a5', name: 'Student loan', side: 'liability', kind: 'loan', cur: 'KRW', opening: 5600000 },
+  { id: 'a6', name: 'Travel card', side: 'asset', kind: 'cash', cur: 'USD', opening: 420 },
+  { id: 'a7', name: 'Yen cash', side: 'asset', kind: 'cash', cur: 'JPY', opening: 30000 },
 ];
 let accounts;
 try { accounts = JSON.parse(localStorage.getItem(ACC_KEY)); } catch (e) { accounts = null; }
 if (!Array.isArray(accounts)) accounts = sampleAccounts();
+// Data saved before multi-currency: everything was KRW and accounts held a fixed balance.
+function migrate() {
+  entries.forEach(t => { if (!CURS.includes(t.cur)) t.cur = 'KRW'; if (typeof t.acc !== 'string') t.acc = ''; });
+  accounts.forEach(a => {
+    if (!CURS.includes(a.cur)) a.cur = 'KRW';
+    if (!Number.isFinite(a.opening)) a.opening = Number.isFinite(a.balance) ? a.balance : 0;
+    delete a.balance;
+  });
+}
+migrate();
+const accBal = a => entries.reduce((s, t) => t.acc !== a.id ? s
+  : s + conv(t.amount, t.cur, a.cur) * ((t.type === 'income') === (a.side === 'asset') ? 1 : -1), a.opening);
 const persistAcc = () => { try { localStorage.setItem(ACC_KEY, JSON.stringify(accounts)); } catch (e) { /* ignore */ } };
 let birth = (() => { try { return localStorage.getItem(BIRTH_KEY); } catch (e) { return null; } })() || '2001-03-14';
 
@@ -150,7 +194,7 @@ const view = { y: TY, m: TM - 1, page: 'dash', day: null };
 const FIRST = { y: 2026, m: 0 };          // earliest month with sample data
 
 const inMonth = (y, m) => entries.filter(t => t.date.startsWith(ym(y, m)));
-const total = (list, type) => list.reduce((a, t) => a + (t.type === type ? t.amount : 0), 0);
+const total = (list, type) => list.reduce((a, t) => a + (t.type === type ? toMain(t) : 0), 0);
 // How many days of the month count as "so far": up to today in the current month, all days in a past month.
 const elapsed = (y, m) => {
   const key = ym(y, m), now = ym(TY, TM - 1);
@@ -191,7 +235,7 @@ const niceMax = v => {
 function plotFrame(max, cols, labels) {
   const ticks = [max, max / 2, 0];
   return `
-    <div class="y-axis">${ticks.map((v, i) => `<span class="axis-label" style="top:${i * 50}%">${v ? compact(v) : '₩0'}</span>`).join('')}</div>
+    <div class="y-axis">${ticks.map((v, i) => `<span class="axis-label" style="top:${i * 50}%">${compact(v)}</span>`).join('')}</div>
     <div class="plot-area">
       ${ticks.map((_, i) => `<i class="grid-line" style="top:${i * 50}%"></i>`).join('')}
       <div class="bars">${cols}</div>
@@ -235,7 +279,7 @@ function renderDayPlot(list, y, m, n) {
   if (!n) { el.innerHTML = '<p class="muted-12 empty" style="grid-column:1/-1">Nothing logged for this month yet.</p>'; return; }
 
   const daily = Array(n).fill(0);
-  list.forEach(t => { if (t.type === 'expense') daily[+t.date.slice(8) - 1] += t.amount; });
+  list.forEach(t => { if (t.type === 'expense') daily[+t.date.slice(8) - 1] += toMain(t); });
   const max = niceMax(Math.max(...daily));
   if (view.day == null || view.day > n) {
     // Default to the most recent day that has spending.
@@ -245,7 +289,7 @@ function renderDayPlot(list, y, m, n) {
   const cols = daily.map((v, i) => {
     const d = i + 1, on = d === view.day;
     return `<button type="button" class="col col-btn${on ? ' on' : ''}" data-day="${d}" aria-pressed="${on}"
-      aria-label="${mon} ${d}: ${krw(v)}"><span class="bar" style="--h:${(v / max) * 100}%"></span></button>`;
+      aria-label="${mon} ${d}: ${money(v)}"><span class="bar" style="--h:${(v / max) * 100}%"></span></button>`;
   }).join('');
   const labels = daily.map((_, i) => {
     const d = i + 1;
@@ -262,7 +306,7 @@ function renderDayPlot(list, y, m, n) {
   const shift = x < 15 ? '-12%' : x > 85 ? '-88%' : '-50%';
   el.querySelector('.plot-area').insertAdjacentHTML('beforeend',
     `<span class="guide" style="--x:${x}%;--h:${(v / max) * 100}%"></span>
-     <div class="tip" style="--x:${x}%;--h:${(v / max) * 100}%;--shift:${shift}"><span>${mon.toUpperCase()} ${view.day}</span><b>${krw(v)}</b></div>`);
+     <div class="tip" style="--x:${x}%;--h:${(v / max) * 100}%;--shift:${shift}"><span>${mon.toUpperCase()} ${view.day}</span><b>${money(v)}</b></div>`);
 }
 
 function renderMonthPlot(y, m) {
@@ -274,7 +318,7 @@ function renderMonthPlot(y, m) {
   }
   const max = niceMax(Math.max(...months.flatMap(x => [x.spent, x.inc])));
   const cols = months.map((x, i) => `
-    <div class="col month-col${i === 5 ? ' on' : ''}" role="img" aria-label="${x.label}: spent ${krw(x.spent)}, income ${krw(x.inc)}">
+    <div class="col month-col${i === 5 ? ' on' : ''}" role="img" aria-label="${x.label}: spent ${money(x.spent)}, income ${money(x.inc)}">
       <span class="bar" style="--h:${(x.spent / max) * 100}%"></span>
       <span class="bar inc" style="--h:${(x.inc / max) * 100}%"></span>
     </div>`).join('');
@@ -292,10 +336,10 @@ function renderDash() {
   const inc = total(list, 'income'), exp = total(list, 'expense');
   const expenses = list.filter(t => t.type === 'expense');
 
-  $('#sumInc').textContent = krw(inc);
-  $('#sumExp').textContent = krw(exp);
-  $('#sumBal').textContent = krw(inc - exp);
-  $('#heroAmount').textContent = krw(exp);
+  $('#sumInc').textContent = money(inc);
+  $('#sumExp').textContent = money(exp);
+  $('#sumBal').textContent = money(inc - exp);
+  $('#heroAmount').textContent = money(exp);
 
   // Compare with the same days of last month, so a half-month isn't compared with a full one.
   const p = new Date(y, m - 1, 1);
@@ -314,58 +358,58 @@ function renderDash() {
   }
 
   const daily = Array(daysIn(y, m)).fill(0);
-  expenses.forEach(t => { daily[+t.date.slice(8) - 1] += t.amount; });
+  expenses.forEach(t => { daily[+t.date.slice(8) - 1] += toMain(t); });
   renderPulse(daily, n);
   $('#pulseRange').textContent = n ? `${MONTHS[m].toUpperCase()} 1–${n}` : '';
 
   // Reimbursements and upcoming bills
   const reimb = expenses.filter(t => t.tags.includes('reimbursable'));
-  $('#reimbValue').textContent = reimb.length ? `${reimb.length} pending · ${krw(total(reimb, 'expense'))}` : 'None pending';
+  $('#reimbValue').textContent = reimb.length ? `${reimb.length} pending · ${money(total(reimb, 'expense'))}` : 'None pending';
   const isNow = ym(y, m) === ym(TY, TM - 1);
   const due = isNow ? RECURRING.filter(r => r.day > TD && !list.some(t => t.merchant === r.merchant)) : [];
-  $('#recurValue').textContent = due.length ? `${due.length} upcoming · ${krw(due.reduce((a, r) => a + r.amount, 0))}` : 'Nothing due';
+  $('#recurValue').textContent = due.length ? `${due.length} upcoming · ${money(due.reduce((a, r) => a + conv(r.amount, 'KRW'), 0))}` : 'Nothing due';
   $('#recurSub').textContent = due.length ? `#recurring · next ${MONTHS[m]} ${due[0].day}` : '#recurring';
 
   // Budgets
-  const used = exp / BUDGET_TOTAL;
+  const BUDGET_TOTAL = budgetTotal(), used = exp / BUDGET_TOTAL;
   $('#budgetPct').textContent = `${Math.round(used * 100)}% used`;
-  $('#budgetSpent').textContent = `${krw(exp)} of ${krw(BUDGET_TOTAL)}`;
+  $('#budgetSpent').textContent = `${money(exp)} of ${money(BUDGET_TOTAL)}`;
   const fill = $('#budgetFill');
   fill.style.width = `${Math.min(used, 1) * 100}%`;
   fill.className = 'meter-fill' + (used >= 1 ? ' over' : used >= ALERT ? ' warn' : '');
   const left = BUDGET_TOTAL - exp, rest = daysIn(y, m) - n;
-  $('#budgetNote').textContent = left < 0 ? `${krw(-left)} over budget`
-    : rest > 0 && n > 0 ? `${krw(left)} left  ·  ${krw(left / rest)}/day for ${rest} days` : `${krw(left)} left`;
+  $('#budgetNote').textContent = left < 0 ? `${money(-left)} over budget`
+    : rest > 0 && n > 0 ? `${money(left)} left  ·  ${money(left / rest)}/day for ${rest} days` : `${money(left)} left`;
 
-  const byCat = CATS.expense.map(c => ({ ...c, amount: total(expenses.filter(t => t.cat === c.id), 'expense') }));
+  const byCat = CATS.expense.map(c => ({ ...c, budget: conv(c.budget, 'KRW'), amount: total(expenses.filter(t => t.cat === c.id), 'expense') }));
   $('#budgetRows').innerHTML = byCat.map(c => `
     <div class="budget-row${c.amount > c.budget ? ' over' : ''}" style="--dot:${color(c.id)}">
       <span class="cat-name"><i class="dot"></i>${esc(c.name)}</span>
       <span class="track" role="progressbar" aria-label="${esc(c.name)} budget" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((c.amount / c.budget) * 100)}">
         <span style="width:${Math.min(c.amount / c.budget, 1) * 100}%"></span></span>
-      <span class="muted-11">${krw(c.amount)} / ${krw(c.budget)}</span>
+      <span class="muted-11">${money(c.amount)} / ${money(c.budget)}</span>
     </div>`).join('');
 
   // Where it went
   const spentCats = byCat.filter(c => c.amount > 0).sort((a, b) => b.amount - a.amount);
   $('#catCount').textContent = `${spentCats.length} ${spentCats.length === 1 ? 'category' : 'categories'}`;
-  $('#donutTotal').textContent = krw(exp);
+  $('#donutTotal').textContent = money(exp);
   renderDonut(spentCats, exp || 1);
   $('#catRows').innerHTML = spentCats.length ? spentCats.map(c => `
     <div class="cat-row">
       <span class="cat-name" style="--dot:${color(c.id)}"><i class="dot"></i>${esc(c.name)}</span>
-      <span class="cat-amt"><b>${krw(c.amount)}</b><span class="axis-label">${Math.round((c.amount / exp) * 100)}%</span></span>
+      <span class="cat-amt"><b>${money(c.amount)}</b><span class="axis-label">${Math.round((c.amount / exp) * 100)}%</span></span>
     </div>`).join('') : '<span class="muted-12">No spending yet.</span>';
 
   // Highlights
-  $('#avgValue').textContent = krw(n ? exp / n : 0);
+  $('#avgValue').textContent = money(n ? exp / n : 0);
   $('#avgNote').textContent = `Across ${n} day${n === 1 ? '' : 's'}`;
-  const big = expenses.reduce((a, t) => (!a || t.amount > a.amount ? t : a), null);
+  const big = expenses.reduce((a, t) => (!a || toMain(t) > toMain(a) ? t : a), null);
   const bigTile = $('#bigTile');
   bigTile.disabled = !big;
   bigTile.dataset.id = big ? big.id : '';
-  bigTile.setAttribute('aria-label', big ? `Biggest expense: ${big.merchant}, ${krw(big.amount)}. Edit entry` : 'No expenses yet');
-  $('#bigValue').textContent = big ? krw(big.amount) : '—';
+  bigTile.setAttribute('aria-label', big ? `Biggest expense: ${big.merchant}, ${money(big.amount, big.cur)}. Edit entry` : 'No expenses yet');
+  $('#bigValue').textContent = big ? money(big.amount, big.cur) : '—';
   $('#bigNote').textContent = big ? `${big.merchant} · ${shortDate(big.date)}` : 'Nothing logged';
 
   renderDayPlot(list, y, m, n);
@@ -376,7 +420,7 @@ function renderDash() {
 const tx = { q: '', type: 'all', cat: 'all', scope: 'month', tag: '', view: 'daily', day: TD, open: false };
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const dayLabel = iso => { const d = new Date(iso + 'T00:00'); return `${WEEK[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`; };
-const signed = n => (n > 0 ? '+' : '') + krw(n);
+const signed = n => (n > 0 ? '+' : '') + money(n);
 const iconFor = t => t.tags.includes('coffee') ? 'coffee' : t.tags.includes('groceries') ? 'basket'
   : ({ housing: 'home', food: 'food', transport: 'train', shopping: 'bag', other: 'receipt' })[t.cat] || 'wallet';
 const activeFilters = () => (tx.type !== 'all') + (tx.cat !== 'all') + (tx.scope !== 'month') + !!tx.tag;
@@ -389,7 +433,7 @@ function txFiltered() {
     (tx.type === 'all' || t.type === tx.type) &&
     (tx.cat === 'all' || t.cat === tx.cat) &&
     (!tx.tag || t.tags.includes(tx.tag)) &&
-    (!q || [t.merchant, t.note, catOf(t.cat).name, ...t.tags.map(x => '#' + x), t.amount, t.amount.toLocaleString('en-US')]
+    (!q || [t.merchant, t.note, catOf(t.cat).name, ...t.tags.map(x => '#' + x), t.amount, plain(t.amount, t.cur), t.cur]
       .join(' ').toLowerCase().includes(q)));
 }
 
@@ -398,7 +442,7 @@ const txRow = t => `
     <span class="tx-ic"><svg class="ic ic-17"><use href="#i-${iconFor(t)}"/></svg></span>
     <span class="tx-main"><b>${esc(t.merchant)}</b>
       <span class="tx-meta"><i class="dot"></i>${esc(catOf(t.cat).name)}${t.tags[0] ? `<span class="hashtag">#${esc(t.tags[0])}</span>` : ''}</span></span>
-    <span class="tx-amt ${t.type === 'income' ? 'c-inc' : 'c-exp'}">${t.type === 'income' ? '+' : '−'}${krw(t.amount)}</span>
+    <span class="tx-amt ${t.type === 'income' ? 'c-inc' : 'c-exp'}">${t.type === 'income' ? '+' : '−'}${money(t.amount, t.cur)}${t.cur !== MAIN ? `<small class="tx-fx">≈ ${money(toMain(t))}</small>` : ''}</span>
     <svg class="ic ic-14"><use href="#i-right"/></svg>
   </button>`;
 
@@ -424,7 +468,7 @@ function renderTxBody() {
   if (tx.view === 'cal') {
     const { y, m } = view, n = elapsed(y, m), month = ym(y, m);
     const spend = Array(daysIn(y, m) + 1).fill(0);
-    list.forEach(t => { if (t.type === 'expense' && t.date.startsWith(month)) spend[+t.date.slice(8)] += t.amount; });
+    list.forEach(t => { if (t.type === 'expense' && t.date.startsWith(month)) spend[+t.date.slice(8)] += toMain(t); });
     if (tx.day > daysIn(y, m)) tx.day = n || 1;
     const lead = (new Date(y, m, 1).getDay() + 6) % 7;              // Monday-first
     const cells = lead + daysIn(y, m), trail = (7 - (cells % 7)) % 7;
@@ -432,7 +476,7 @@ function renderTxBody() {
     const days = Array.from({ length: daysIn(y, m) }, (_, i) => {
       const d = i + 1;
       return `<button type="button" class="cal-day${d <= n ? ' past' : ''}" data-cal="${d}" aria-pressed="${d === tx.day}"
-        aria-label="${MONTHS[m]} ${d}${spend[d] ? `, spent ${krw(spend[d])}` : ''}">${d}${spend[d] ? `<small>${compact(spend[d])}</small>` : ''}</button>`;
+        aria-label="${MONTHS[m]} ${d}${spend[d] ? `, spent ${money(spend[d])}` : ''}">${d}${spend[d] ? `<small>${compact(spend[d])}</small>` : ''}</button>`;
     }).join('');
     const iso = `${month}-${pad(tx.day)}`;
     const dayList = list.filter(t => t.date === iso);
@@ -440,7 +484,7 @@ function renderTxBody() {
       <div class="calendar">
         <div class="cal-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span class="cal-dow">${d}</span>`).join('')}
           ${blank.repeat(lead)}${days}${blank.repeat(trail)}</div>
-        <div class="cal-key"><i class="dot dot-acc"></i>Daily spending  ·  KRW</div>
+        <div class="cal-key"><i class="dot dot-acc"></i>Daily spending  ·  ${MAIN}</div>
       </div>
       ${dayList.length ? dayGroup(iso, dayList) : `<p class="muted-12 empty">Nothing logged on ${MONTHS[m]} ${tx.day}.</p>`}`;
     return;
@@ -504,12 +548,12 @@ $('#txBody').addEventListener('click', e => {
 });
 
 /* ============ Report ============ */
-const accSum = side => accounts.reduce((a, x) => a + (x.side === side ? x.balance : 0), 0);
+const accSum = side => accounts.reduce((a, x) => a + (x.side === side ? conv(accBal(x), x.cur) : 0), 0);
 function renderReport() {
   const assets = accSum('asset'), liab = accSum('liability');
-  $('#nwValue').textContent = krw(assets - liab);
-  $('#assetsValue').textContent = krw(assets);
-  $('#liabValue').textContent = krw(liab);
+  $('#nwValue').textContent = money(assets - liab);
+  $('#assetsValue').textContent = money(assets);
+  $('#liabValue').textContent = money(liab);
   $('#accCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
   $('#accGroups').innerHTML = [['asset', 'Assets', 'var(--inc)'], ['liability', 'Liabilities', 'var(--exp)']].map(([side, title, c]) => {
     const list = accounts.filter(a => a.side === side);
@@ -518,8 +562,8 @@ function renderReport() {
       <div class="acc-group-head"><h3>${title}</h3><span class="muted-11">${list.length} account${list.length === 1 ? '' : 's'}</span></div>
       ${list.map(a => `<button type="button" class="acc-row" data-acc="${esc(a.id)}">
         <span class="acc-badge"><svg class="ic ic-18"><use href="#i-${KINDS[a.kind].icon}"/></svg></span>
-        <span class="acc-text"><b>${esc(a.name)}</b><span>${KINDS[a.kind].label}</span></span>
-        <span class="acc-amt" style="color:${c}">${krw(a.balance)}</span></button>`).join('')}
+        <span class="acc-text"><b>${esc(a.name)}</b><span>${KINDS[a.kind].label} · ${a.cur}</span></span>
+        <span class="acc-amt" style="color:${c}">${money(accBal(a), a.cur)}${a.cur !== MAIN ? `<small class="tx-fx">≈ ${money(conv(accBal(a), a.cur))}</small>` : ''}</span></button>`).join('')}
     </div>`;
   }).join('') || emptyCard('No accounts yet', 'Add an account to track your net worth.', false);
 }
@@ -535,7 +579,28 @@ function renderProfile() {
   $('#profileAccCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
   $('#birth').value = birth;
   $('#age').textContent = `· ${ageOn(birth)} yrs`;
+  document.querySelector(`input[name="currency"][value="${MAIN}"]`).checked = true;
+  $('#rateNote').textContent = rateInfo.date
+    ? `Rates from the European Central Bank, ${rateInfo.date}. Totals use the latest rate for every date.`
+    : 'Offline: using built-in approximate rates until live ones load.';
 }
+// Main currency only changes how totals are shown; stored amounts never change.
+$('#curSeg').addEventListener('change', e => {
+  MAIN = e.target.value;
+  try { localStorage.setItem(MAIN_KEY, MAIN); } catch (err) { /* ignore */ }
+  render();
+});
+// Free ECB rates via Frankfurter (no key). Keep the last good set for offline use.
+fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,KRW,JPY')
+  .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+  .then(d => {
+    const rates = { EUR: 1, ...d.rates };
+    if (!okRates(rates) || typeof d.date !== 'string') return;
+    rateInfo = { rates, date: d.date };
+    try { localStorage.setItem(RATE_KEY, JSON.stringify(rateInfo)); } catch (e) { /* ignore */ }
+    render();
+  })
+  .catch(() => { /* offline: keep cached or fallback rates */ });
 $('#toReport').addEventListener('click', () => setPage('report'));
 $('#birth').addEventListener('change', e => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) || e.target.value > TODAY) { e.target.value = birth; return; }
@@ -556,20 +621,24 @@ function download(name, text, type) {
 const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const say = msg => { $('#dataMsg').textContent = msg; };
 $('#exportCsv').addEventListener('click', () => {
-  const rows = [['date', 'type', 'category', 'merchant', 'amount_krw', 'tags', 'note'],
-    ...[...entries].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.type, catOf(t.cat).name, t.merchant, t.amount, t.tags.map(x => '#' + x).join(' '), t.note])];
+  const accName = id => (accounts.find(a => a.id === id) || {}).name || '';
+  const rows = [['date', 'type', 'category', 'merchant', 'amount', 'currency', 'amount_' + MAIN.toLowerCase(), 'account', 'tags', 'note'],
+    ...[...entries].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.type, catOf(t.cat).name, t.merchant, t.amount, t.cur,
+      roundCur(toMain(t), MAIN), accName(t.acc), t.tags.map(x => '#' + x).join(' '), t.note])];
   download('pulselog-entries.csv', '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
   say(`Exported ${entries.length} entries.`);
 });
 $('#backupJson').addEventListener('click', () => {
-  download('pulselog-backup.json', JSON.stringify({ app: 'pulselog', version: 2, entries, accounts, birth }, null, 2), 'application/json');
+  download('pulselog-backup.json', JSON.stringify({ app: 'pulselog', version: 2, main: MAIN, entries, accounts, birth }, null, 2), 'application/json');
   say('Backup downloaded.');
 });
 
 // Restore only accepts well-formed records, so a bad file can't break the app.
 const okEntry = t => t && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (t.type === 'expense' || t.type === 'income') &&
-  Number.isFinite(t.amount) && t.amount > 0 && typeof t.merchant === 'string' && ALL_CATS.some(c => c.id === t.cat);
-const okAcc = a => a && typeof a.name === 'string' && (a.side === 'asset' || a.side === 'liability') && Number.isFinite(a.balance) && KINDS[a.kind];
+  Number.isFinite(t.amount) && t.amount > 0 && typeof t.merchant === 'string' && ALL_CATS.some(c => c.id === t.cat) &&
+  (t.cur == null || CURS.includes(t.cur)) && (t.acc == null || typeof t.acc === 'string');
+const okAcc = a => a && typeof a.name === 'string' && (a.side === 'asset' || a.side === 'liability') &&
+  Number.isFinite(a.opening ?? a.balance) && KINDS[a.kind] && (a.cur == null || CURS.includes(a.cur));
 $('#restoreBtn').addEventListener('click', () => $('#restoreFile').click());
 $('#restoreFile').addEventListener('change', async e => {
   const file = e.target.files[0];
@@ -580,8 +649,10 @@ $('#restoreFile').addEventListener('change', async e => {
     const list = Array.isArray(data) ? data : data.entries;
     if (!Array.isArray(list) || !list.length || !list.every(okEntry)) throw new Error('bad');
     entries = list.map((t, i) => ({ id: String(t.id || 'r' + i), date: t.date, type: t.type, cat: t.cat, merchant: t.merchant.slice(0, 60),
-      amount: Math.round(t.amount), tags: Array.isArray(t.tags) ? t.tags.map(String) : [], note: String(t.note || '') }));
+      amount: roundCur(t.amount, t.cur || 'KRW'), cur: t.cur || 'KRW', acc: t.acc || '', tags: Array.isArray(t.tags) ? t.tags.map(String) : [], note: String(t.note || '') }));
     if (Array.isArray(data.accounts) && data.accounts.every(okAcc)) accounts = data.accounts.map((a, i) => ({ ...a, id: String(a.id || 'ra' + i) }));
+    if (CURS.includes(data.main)) { MAIN = data.main; try { localStorage.setItem(MAIN_KEY, MAIN); } catch (err) { /* ignore */ } }
+    migrate();
     if (typeof data.birth === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.birth)) { birth = data.birth; try { localStorage.setItem(BIRTH_KEY, birth); } catch (err) { /* ignore */ } }
     persist(); persistAcc(); render();
     say(`Restored ${entries.length} entries and ${accounts.length} accounts.`);
@@ -601,6 +672,7 @@ const PAGES = {
 function render() {
   const { y, m, page } = view, cfg = PAGES[page];
   $('#monthLabel').textContent = `${MONTHS_LONG[m]} ${y}`;
+  $('#mainCur').textContent = $('#nwCur').textContent = MAIN;
   $('#prevMonth').disabled = ym(y, m) <= ym(FIRST.y, FIRST.m);
   $('#nextMonth').disabled = ym(y, m) >= ym(TY, TM - 1);
   Object.keys(PAGES).forEach(p => { $(`#page-${p}`).hidden = p !== page; });
@@ -706,11 +778,32 @@ const sheet = $('#sheet'), form = $('#entryForm');
 const f = {
   amount: $('#fAmount'), merchant: $('#fMerchant'), date: $('#fDate'), cat: $('#fCat'),
   catDot: $('#fCatDot'), tag: $('#fTag'), tagList: $('#tagList'), note: $('#fNote'),
+  cur: $('#fCur'), acc: $('#fAcc'),
 };
+f.cur.innerHTML = $('#aCur').innerHTML = CURS.map(c => `<option value="${c}">${c}</option>`).join('');
 let editing = null, tags = [];
 
 const typeVal = () => form.elements.type.value;
-const parseAmount = s => +String(s).replace(/[^\d]/g, '') || 0;
+const parseAmount = (s, cur) => roundCur(parseFloat(String(s).replace(/,/g, '')) || 0, cur);
+// Live formatting while typing: thousands commas, and up to 2 decimals for USD/EUR.
+function typed(input, cur) {
+  const [i, ...d] = input.value.replace(/[^\d.]/g, '').split('.');
+  const int = i.replace(/^0+(?=\d)/, '').slice(0, 12);
+  const head = int ? Number(int).toLocaleString('en-US') : d.length && DEC(cur) ? '0' : '';
+  input.value = DEC(cur) && d.length ? `${head}.${d.join('').slice(0, 2)}` : head;
+}
+function setCur(cur) {
+  const n = parseAmount(f.amount.value, f.cur.value);
+  f.cur.value = cur;
+  $('#fSym').textContent = sym(cur);
+  f.amount.inputMode = DEC(cur) ? 'decimal' : 'numeric';
+  if (n) f.amount.value = plain(roundCur(n, cur), cur);
+}
+function fillAccs(selected) {
+  f.acc.innerHTML = '<option value="">No account</option>' +
+    accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)} · ${a.cur}</option>`).join('');
+  f.acc.value = accounts.some(a => a.id === selected) ? selected : '';
+}
 
 function fillCats(type, selected) {
   f.cat.innerHTML = '<option value="" disabled>Choose category</option>' +
@@ -747,7 +840,11 @@ const repeatPick = () => entries
 
 function fill(t) {
   form.elements.type.value = t.type;
-  f.amount.value = t.amount ? t.amount.toLocaleString('en-US') : '';
+  fillAccs(t.acc);
+  const acc = accounts.find(a => a.id === f.acc.value);
+  f.cur.value = t.cur || (acc ? acc.cur : MAIN);
+  setCur(f.cur.value);
+  f.amount.value = t.amount ? plain(t.amount, f.cur.value) : '';
   f.merchant.value = t.merchant || '';
   f.date.value = t.date || TODAY;
   fillCats(t.type, t.cat);
@@ -760,7 +857,9 @@ function openSheet(t) {
   editing = t || null;
   clearErrors();
   delBtn.disarm();
-  fill(t || { type: 'expense', date: ym(view.y, view.m) === ym(TY, TM - 1) ? TODAY : `${ym(view.y, view.m)}-01` });
+  // New entries start on the account used last, so a run of entries abroad keeps its currency.
+  const last = entries[entries.length - 1];
+  fill(t || { type: 'expense', acc: last ? last.acc : '', date: ym(view.y, view.m) === ym(TY, TM - 1) ? TODAY : `${ym(view.y, view.m)}-01` });
 
   $('#sheetTitle').textContent = t ? 'Edit entry' : 'Add entry';
   $('#sheetSub').textContent = t ? 'Update the details for this transaction.' : 'Log an expense or income in seconds.';
@@ -771,7 +870,7 @@ function openSheet(t) {
   $('#repeat').hidden = !pick;
   if (pick) {
     $('#repeatName').textContent = pick.merchant;
-    $('#repeatAmount').textContent = krw(pick.amount);
+    $('#repeatAmount').textContent = money(pick.amount, pick.cur);
     $('#repeatSub').textContent = [catOf(pick.cat).name, ...pick.tags.map(x => '#' + x)].join(' · ');
     $('#repeatUse').onclick = () => { fill({ ...pick, date: f.date.value }); f.amount.focus(); };
   }
@@ -786,11 +885,10 @@ sheet.addEventListener('close', () => { editing = null; });
 form.addEventListener('change', e => {
   if (e.target.name === 'type') fillCats(typeVal(), f.cat.value);
   if (e.target === f.cat) syncCat();
+  if (e.target === f.cur) setCur(f.cur.value);
+  if (e.target === f.acc) { const a = accounts.find(x => x.id === f.acc.value); if (a) setCur(a.cur); }
 });
-f.amount.addEventListener('input', () => {
-  const n = parseAmount(f.amount.value);
-  f.amount.value = n ? Math.min(n, 999999999999).toLocaleString('en-US') : '';
-});
+f.amount.addEventListener('input', () => typed(f.amount, f.cur.value));
 f.tag.addEventListener('keydown', e => {
   if (['Enter', ',', ' '].includes(e.key)) { e.preventDefault(); addTag(f.tag.value); }
   else if (e.key === 'Backspace' && !f.tag.value && tags.length) { tags.pop(); paintTags(); }
@@ -813,16 +911,16 @@ form.addEventListener('submit', e => {
   e.preventDefault();
   clearErrors();
   if (f.tag.value.trim()) addTag(f.tag.value);
-  const amount = parseAmount(f.amount.value);
+  const cur = f.cur.value, amount = parseAmount(f.amount.value, cur);
   const merchant = f.merchant.value.trim();
   const bad = [
-    !amount && invalid(f.amount, '#eAmount', 'Enter an amount above ₩0.'),
+    !amount && invalid(f.amount, '#eAmount', `Enter an amount above ${money(0, cur)}.`),
     !merchant && invalid(f.merchant, '#eMerchant', 'Add a merchant or source.'),
     !f.cat.value && invalid(f.cat, '#eCat', 'Pick a category.'),
   ].find(Boolean);
   if (bad) { bad.focus(); return; }
 
-  const data = { type: typeVal(), amount, merchant, date: f.date.value || TODAY, cat: f.cat.value, tags: [...tags], note: f.note.value.trim() };
+  const data = { type: typeVal(), amount, cur, acc: f.acc.value, merchant, date: f.date.value || TODAY, cat: f.cat.value, tags: [...tags], note: f.note.value.trim() };
   if (editing) Object.assign(editing, data);
   else entries.push({ id: 'u' + Date.now().toString(36), ...data });
   persist();
@@ -859,7 +957,11 @@ function openAcc(a) {
   accForm.elements.side.value = a ? a.side : 'asset';
   fillKinds(accForm.elements.side.value, a && a.kind);
   $('#aName').value = a ? a.name : '';
-  $('#aBalance').value = a ? a.balance.toLocaleString('en-US') : '';
+  $('#aCur').value = a ? a.cur : MAIN;
+  syncAccCur();
+  $('#aBalance').value = a ? plain(a.opening, a.cur) : '';
+  const linked = a ? entries.filter(t => t.acc === a.id).length : 0;
+  $('#aNow').textContent = linked ? `Now ${money(accBal(a), a.cur)} after ${linked} linked ${linked === 1 ? 'entry' : 'entries'}.` : 'Entries you link to this account update its balance.';
   $('#accTitle').textContent = a ? 'Edit account' : 'New account';
   $('#accSub').textContent = a ? 'Update the account details used in your net worth.' : 'Add an account to your net worth.';
   accDel.disarm();
@@ -867,17 +969,24 @@ function openAcc(a) {
   openDialog(accSheet);
   $('#aName').focus();
 }
-accForm.addEventListener('change', e => { if (e.target.name === 'side') fillKinds(sideVal(), $('#aKind').value); });
-$('#aBalance').addEventListener('input', e => {
-  const n = parseAmount(e.target.value);
-  e.target.value = n ? Math.min(n, 999999999999).toLocaleString('en-US') : '';
+function syncAccCur() {
+  const cur = $('#aCur').value;
+  $('#aSym').textContent = sym(cur);
+  $('#aBalance').inputMode = DEC(cur) ? 'decimal' : 'numeric';
+  typed($('#aBalance'), cur);
+}
+accForm.addEventListener('change', e => {
+  if (e.target.name === 'side') fillKinds(sideVal(), $('#aKind').value);
+  if (e.target.id === 'aCur') syncAccCur();
 });
+$('#aBalance').addEventListener('input', e => typed(e.target, $('#aCur').value));
 accForm.addEventListener('submit', e => {
   e.preventDefault();
   clearErrors();
   const name = $('#aName').value.trim();
   if (!name) { invalid($('#aName'), '#eAName', 'Give the account a name.').focus(); return; }
-  const data = { name, side: sideVal(), kind: $('#aKind').value, balance: parseAmount($('#aBalance').value) };
+  const cur = $('#aCur').value;
+  const data = { name, side: sideVal(), kind: $('#aKind').value, cur, opening: parseAmount($('#aBalance').value, cur) };
   if (accEditing) Object.assign(accEditing, data);
   else accounts.push({ id: 'ua' + Date.now().toString(36), ...data });
   persistAcc();

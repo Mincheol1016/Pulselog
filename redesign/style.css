@@ -298,6 +298,12 @@ input.input:focus, .input:focus-within { outline: none; border-color: var(--acce
 .amount input { flex: 1; font-variant-numeric: tabular-nums; }
 .amount:has(input:not(:placeholder-shown)) .amount-sym { color: var(--fg); }
 .amount-cur { font-size: 11px; line-height: 14px; font-weight: 600; color: var(--accent); }
+.amount-cur { position: relative; display: inline-flex; align-items: center; }
+.amount-cur select { appearance: none; font: inherit; color: inherit; padding: 6px 18px 6px 8px; border-radius: 8px; cursor: pointer; }
+.amount-cur select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.amount-cur .ic { position: absolute; right: 4px; pointer-events: none; }
+.tx-fx { display: block; margin-top: 1px; font-size: 11px; line-height: 14px; font-weight: 500; color: var(--muted); text-align: right; }
+.hint { margin-top: 6px; }
 
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 input[type="date"].input { appearance: none; min-height: 39px; }

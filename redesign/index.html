@@ -64,7 +64,7 @@
         <span class="word">PulseLog</span>
       </div>
       <div class="brand-tools">
-        <span class="currency"><i class="dot dot-inc"></i>KRW</span>
+        <span class="currency" title="Main currency"><i class="dot dot-inc"></i><span id="mainCur">KRW</span></span>
         <button type="button" class="icon-btn" id="themeBtn" aria-label="Switch to dark mode">
           <svg class="ic ic-16"><use href="#i-moon"/></svg>
         </button>
@@ -198,7 +198,7 @@
     <section class="page" id="page-report" hidden aria-label="Report">
       <div class="stack">
         <div class="networth">
-          <div class="nw-head"><h2>Net worth</h2><span class="pill pill-outline">KRW</span></div>
+          <div class="nw-head"><h2>Net worth</h2><span class="pill pill-outline" id="nwCur">KRW</span></div>
           <b class="nw-amount" id="nwValue"></b>
           <p class="page-sub">Assets minus liabilities</p>
         </div>
@@ -242,13 +242,14 @@
             </div>
           </div>
           <fieldset class="field">
-            <legend>Currency</legend>
-            <div class="seg seg-sm">
+            <legend>Main currency</legend>
+            <div class="seg seg-sm" id="curSeg">
               <label><input type="radio" name="currency" value="KRW" checked><span>KRW</span></label>
-              <label title="Only KRW for now"><input type="radio" name="currency" value="USD" disabled><span>USD</span></label>
-              <label title="Only KRW for now"><input type="radio" name="currency" value="EUR" disabled><span>EUR</span></label>
-              <label title="Only KRW for now"><input type="radio" name="currency" value="JPY" disabled><span>JPY</span></label>
+              <label><input type="radio" name="currency" value="USD"><span>USD</span></label>
+              <label><input type="radio" name="currency" value="EUR"><span>EUR</span></label>
+              <label><input type="radio" name="currency" value="JPY"><span>JPY</span></label>
             </div>
+            <p class="muted-12 hint" id="rateNote"></p>
           </fieldset>
           <fieldset class="field">
             <legend>Theme</legend>
@@ -319,9 +320,9 @@
       <div class="field">
         <label for="fAmount">Amount</label>
         <div class="input amount">
-          <span class="amount-sym" aria-hidden="true">₩</span>
+          <span class="amount-sym" id="fSym" aria-hidden="true">₩</span>
           <input id="fAmount" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="eAmount">
-          <span class="amount-cur">KRW</span>
+          <span class="amount-cur"><select id="fCur" aria-label="Currency paid in"></select><svg class="ic ic-14"><use href="#i-down"/></svg></span>
         </div>
         <span class="err" id="eAmount"></span>
       </div>
@@ -330,6 +331,14 @@
         <label for="fMerchant">Merchant</label>
         <input class="input" id="fMerchant" maxlength="60" autocomplete="off" placeholder="e.g. Corner Market" aria-describedby="eMerchant">
         <span class="err" id="eMerchant"></span>
+      </div>
+
+      <div class="field">
+        <label for="fAcc">Account</label>
+        <div class="input select">
+          <select id="fAcc"></select>
+          <svg class="ic ic-16 select-ic"><use href="#i-down"/></svg>
+        </div>
       </div>
 
       <div class="row-2">
@@ -401,12 +410,20 @@
           </div>
         </div>
         <div class="field">
-          <label for="aBalance">Balance</label>
-          <div class="input money">
-            <span aria-hidden="true">₩</span>
-            <input id="aBalance" inputmode="numeric" autocomplete="off" placeholder="0">
+          <label for="aCur">Currency</label>
+          <div class="input select">
+            <select id="aCur"></select>
+            <svg class="ic ic-16 select-ic"><use href="#i-down"/></svg>
           </div>
         </div>
+      </div>
+      <div class="field">
+        <label for="aBalance">Opening balance</label>
+        <div class="input money">
+          <span id="aSym" aria-hidden="true">₩</span>
+          <input id="aBalance" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="aNow">
+        </div>
+        <span class="muted-12" id="aNow"></span>
       </div>
     </div>
     <div class="sheet-actions stacked">
