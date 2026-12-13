@@ -53,8 +53,94 @@
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M5.5 15a7 7 0 1 0 1.2-7.2L4 9"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
 </svg>
+
+<!-- Login / Sign-up (local only: nothing leaves this browser) -->
+<section class="gate" id="authView" hidden aria-labelledby="authTitle">
+  <div class="gate-brand">
+    <span class="gate-mark"><span class="mark"><svg class="ic ic-20"><use href="#i-pulse"/></svg></span></span>
+    <h1 class="gate-word" id="authTitle">PulseLog</h1>
+    <p class="page-sub">Track daily spending in any currency.</p>
+  </div>
+  <form class="card gate-card" id="authForm" novalidate>
+    <fieldset class="seg auth-tabs">
+      <legend class="sr-only">Sign in or create account</legend>
+      <label><input type="radio" name="mode" value="signin" checked><span>Sign in</span></label>
+      <label><input type="radio" name="mode" value="signup"><span>Create account</span></label>
+    </fieldset>
+    <div class="field">
+      <label for="auEmail">Email</label>
+      <div class="input icon-input"><svg class="ic ic-16"><use href="#i-mail"/></svg>
+        <input id="auEmail" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" aria-describedby="eAuEmail"></div>
+      <span class="err" id="eAuEmail"></span>
+    </div>
+    <div class="field">
+      <label for="auPass">Password</label>
+      <div class="input icon-input"><svg class="ic ic-16"><use href="#i-lock"/></svg>
+        <input id="auPass" type="password" maxlength="128" autocomplete="current-password" aria-describedby="eAuPass">
+        <button type="button" class="eye" data-eye aria-label="Show password" aria-pressed="false"><svg class="ic ic-16"><use href="#i-eye"/></svg></button></div>
+      <span class="err" id="eAuPass"></span>
+    </div>
+    <div class="field" id="confirmField" hidden>
+      <label for="auPass2">Confirm password</label>
+      <div class="input icon-input"><svg class="ic ic-16"><use href="#i-lock"/></svg>
+        <input id="auPass2" type="password" maxlength="128" autocomplete="new-password" aria-describedby="eAuPass2">
+        <button type="button" class="eye" data-eye aria-label="Show password" aria-pressed="false"><svg class="ic ic-16"><use href="#i-eye"/></svg></button></div>
+      <span class="err" id="eAuPass2"></span>
+    </div>
+    <button type="submit" class="btn btn-primary" id="authSubmit"><span>Continue</span><svg class="ic ic-16"><use href="#i-arrow"/></svg></button>
+    <div class="or" aria-hidden="true"><span>or</span></div>
+    <button type="button" class="btn btn-ghost" id="offlineBtn"><svg class="ic ic-17"><use href="#i-laptop"/></svg>Continue offline in browser</button>
+  </form>
+  <p class="gate-note"><svg class="ic ic-14"><use href="#i-info"/></svg><span>Local account only. It lives in this browser, nothing is sent anywhere, and it isn't real sign-in security.</span></p>
+</section>
+
+<!-- Birthdate & profile setup -->
+<section class="gate" id="setupView" hidden aria-labelledby="setupTitle">
+  <div class="gate-top">
+    <div class="brand"><span class="mark"><svg class="ic ic-18"><use href="#i-pulse"/></svg></span><span class="word">PulseLog</span></div>
+    <span class="pill pill-tint">OPTIONAL SETUP</span>
+  </div>
+  <h1 class="gate-title" id="setupTitle">Set up your profile</h1>
+  <p class="page-sub">Used to keep your age accurate automatically. It's optional, so you can skip it for now.</p>
+  <form class="card gate-card" id="setupForm" novalidate>
+    <h2>Personal details</h2>
+    <div class="setup-row">
+      <div class="field">
+        <label for="suBirth">Full birthdate</label>
+        <div class="input icon-input"><input id="suBirth" inputmode="numeric" maxlength="10" autocomplete="bday" placeholder="YYYY-MM-DD" aria-describedby="eSuBirth suHint"><svg class="ic ic-16"><use href="#i-calendar"/></svg></div>
+        <span class="err" id="eSuBirth"></span>
+        <span class="muted-11" id="suHint">YYYY-MM-DD</span>
+      </div>
+      <div class="field">
+        <span class="field-label">Calculated age</span>
+        <div class="age-box" id="suAge" aria-live="polite">—</div>
+        <span class="muted-11">Updates automatically</span>
+      </div>
+    </div>
+    <hr class="divider">
+    <fieldset class="field">
+      <legend>Main currency</legend>
+      <div class="seg seg-cur" id="suCur">
+        <label><input type="radio" name="sucur" value="KRW"><span>KRW</span></label>
+        <label><input type="radio" name="sucur" value="USD"><span>USD</span></label>
+        <label><input type="radio" name="sucur" value="EUR"><span>EUR</span></label>
+        <label><input type="radio" name="sucur" value="JPY"><span>JPY</span></label>
+      </div>
+      <span class="muted-12" id="suCurNote"></span>
+    </fieldset>
+    <button type="submit" class="btn btn-primary">Continue to Dashboard<svg class="ic ic-16"><use href="#i-arrow"/></svg></button>
+    <button type="button" class="btn btn-text" id="suSkip">Skip for now</button>
+  </form>
+  <p class="gate-note"><svg class="ic ic-14"><use href="#i-info"/></svg><span>You can update these details later in Profile.</span></p>
+</section>
 
 <div class="app">
   <header class="top">
@@ -119,8 +205,9 @@
         </div>
 
         <div class="card">
-          <div class="card-head"><h2>Monthly budgets</h2><span class="pill pill-tint" id="budgetPct"></span></div>
-          <div class="budget-line"><b id="budgetSpent"></b><span class="muted-11">80% alert</span></div>
+          <div class="card-head"><h2>Monthly budgets</h2>
+            <span class="head-tools"><span class="pill pill-tint" id="budgetPct"></span><button type="button" class="link-btn" id="editBudgets" aria-label="Edit monthly budgets">Edit</button></span></div>
+          <div class="budget-line"><b id="budgetSpent"></b><span class="muted-11" id="budgetAlert">80% alert</span></div>
           <div class="meter" id="budgetMeter"><span class="meter-fill" id="budgetFill"></span><span class="meter-mark" style="left:80%"></span></div>
           <p class="muted-12" id="budgetNote"></p>
           <hr class="divider">
@@ -217,8 +304,8 @@
       <div class="stack">
         <div class="card user-card">
           <span class="user-badge"><svg class="ic ic-20"><use href="#i-user"/></svg></span>
-          <div class="user-text"><b>You</b><span class="page-sub">Data is saved on this device</span></div>
-          <span class="saved"><i class="dot dot-inc"></i>Saved</span>
+          <div class="user-text"><b id="userName">You</b><span class="page-sub" id="userSub">Data is saved on this device</span></div>
+          <button type="button" class="link-btn" id="signOut">Sign out</button>
         </div>
 
         <div class="card">
@@ -236,10 +323,11 @@
             <label for="birth">Birthdate</label>
             <div class="input birth">
               <svg class="ic ic-17"><use href="#i-calendar"/></svg>
-              <input type="date" id="birth" max="2026-06-18">
+              <input type="date" id="birth" aria-describedby="eBirth">
               <span class="age" id="age"></span>
               <span class="edit-link" aria-hidden="true">Edit</span>
             </div>
+            <span class="err" id="eBirth"></span>
           </div>
           <fieldset class="field">
             <legend>Main currency</legend>
@@ -344,7 +432,8 @@
       <div class="row-2">
         <div class="field">
           <label for="fDate">Date</label>
-          <input class="input" id="fDate" type="date" required>
+          <input class="input" id="fDate" type="date" required aria-describedby="eDate">
+          <span class="err" id="eDate"></span>
         </div>
         <div class="field">
           <label for="fCat">Category</label>
@@ -430,6 +519,44 @@
       <button type="submit" class="btn btn-primary">Save account</button>
       <div class="btn-pair">
         <button type="button" class="btn btn-danger" id="accDelete"><span>Delete</span></button>
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Monthly budgets bottom sheet -->
+<dialog class="sheet" id="budSheet" aria-labelledby="budTitle">
+  <form id="budForm" novalidate>
+    <div class="handle-area"><span class="handle"></span></div>
+    <div class="sheet-head">
+      <div>
+        <h2 class="sheet-title" id="budTitle">Monthly budgets</h2>
+        <p class="sheet-sub">Set an overall limit and optional limits by category.</p>
+      </div>
+      <button type="button" class="close-btn" data-close aria-label="Close"><svg class="ic ic-16"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="field">
+        <label for="bCap">Overall spending limit per month</label>
+        <div class="input money">
+          <span id="bSym" aria-hidden="true">₩</span>
+          <input id="bCap" autocomplete="off" placeholder="No limit" aria-describedby="eBCap">
+        </div>
+        <span class="err" id="eBCap"></span>
+      </div>
+      <p class="info-note"><svg class="ic ic-15"><use href="#i-info"/></svg>The bar turns orange at 80% and red once you pass the limit.</p>
+      <div class="limits-head">
+        <h3>Category limits <span class="muted-11">(optional)</span></h3>
+        <button type="button" class="link-btn" id="bSuggest">Use suggested</button>
+      </div>
+      <p class="muted-12">Leave a category blank to keep it unlimited.</p>
+      <div class="limit-list" id="bRows"></div>
+    </div>
+    <div class="sheet-actions stacked">
+      <button type="submit" class="btn btn-primary">Save budgets</button>
+      <div class="btn-pair">
+        <button type="button" class="btn btn-danger" id="budClear"><span>Remove all budgets</span></button>
         <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       </div>
     </div>

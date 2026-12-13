@@ -477,3 +477,50 @@ fieldset.field > legend { padding: 0; margin-bottom: 5px; font-size: 12px; line-
   .mini-select { flex-basis: calc(50% - 4px); }
   .cal-day small { font-size: 8px; }
 }
+
+/* ============ Login / Sign-up & profile setup ============ */
+body[data-gate] .app, body[data-gate] .fab-area, body[data-gate] .tabbar { display: none; }
+.gate { max-width: var(--w); margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; gap: 16px; padding: calc(32px + env(safe-area-inset-top)) 24px 24px; }
+.gate-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 0 0; text-align: center; }
+.gate-mark { display: flex; padding: 7px; margin-bottom: 8px; border-radius: 16px; background: var(--tint); }
+.gate-mark .mark { padding: 13px; border-radius: 12px; }
+.gate-word { font: 700 40px/48px var(--f-head); letter-spacing: -0.8px; }
+.gate-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; }
+.gate-title { margin-top: 8px; font: 700 34px/40px var(--f-head); letter-spacing: -0.68px; }
+.gate .page-sub { margin: 0; font-size: 14px; line-height: 21px; max-width: 380px; }
+.gate-card { gap: 14px; padding: 20px; border-radius: 16px; }
+.gate-card h2 { font: 700 21px/27px var(--f-head); letter-spacing: -0.42px; }
+.gate-card .btn { width: 100%; min-height: 46px; }
+.gate-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: auto; padding: 12px 0; font-size: 12px; line-height: 16px; color: var(--muted); text-align: center; }
+.auth-tabs span { min-height: 40px; font-size: 14px; }
+.auth-tabs input:checked + span { background: var(--tint); color: var(--accent); border-color: transparent; }
+.icon-input { display: flex; align-items: center; gap: 9px; min-height: 46px; color: var(--muted); }
+.icon-input input { flex: 1; color: var(--fg); font-size: 14px; }
+.eye { display: flex; padding: 4px; margin: -4px; border-radius: 6px; color: var(--muted); }
+.eye[aria-pressed="true"] { color: var(--accent); }
+.or { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--muted); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.btn-text { color: var(--muted); font-size: 13px; padding: 6px; }
+.setup-row { display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px; }
+.field-label { font-size: 12px; line-height: 15px; font-weight: 600; }
+.age-box { display: flex; align-items: baseline; gap: 4px; min-height: 46px; padding: 10px 12px; border-radius: 12px; background: var(--tint); color: var(--accent); font: 700 22px/26px var(--f-head); }
+.age-box small { font: 600 12px/16px var(--f-body); }
+.seg-cur { gap: 8px; padding: 0; border: 0; background: none; }
+.seg-cur span { min-height: 42px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-weight: 600; }
+.seg-cur input:checked + span { background: var(--tint); border-color: var(--accent); color: var(--accent); }
+@media (max-width: 400px) { .setup-row { grid-template-columns: 1fr; } .gate { padding-left: 16px; padding-right: 16px; } }
+
+/* ============ Budgets sheet & shared bits ============ */
+.head-tools { display: inline-flex; align-items: center; gap: 8px; }
+.link-btn { padding: 4px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.info-note { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px; background: var(--tint); font-size: 12px; line-height: 16px; color: var(--muted); }
+.info-note .ic { color: var(--accent); }
+.limits-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.limits-head h3 { margin: 0; font: 700 19px/24px var(--f-head); letter-spacing: -0.38px; }
+.limits-head h3 .muted-11 { font-family: var(--f-body); letter-spacing: 0; margin-left: 4px; }
+.limit-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; }
+.limit-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 7px 7px 12px; }
+.limit-row + .limit-row { border-top: 1px solid var(--line); }
+.limit-row .cat-name { font-size: 13px; }
+.limit-row .money { width: 150px; flex: none; padding: 8px 10px; }
+.limit-row.invalid .money { border-color: var(--exp); }

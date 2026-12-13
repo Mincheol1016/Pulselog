@@ -33,11 +33,12 @@ const ym = (y, m) => `${y}-${pad(m + 1)}`;            // m is 0-based
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
 const shortDate = iso => { const [, m, d] = iso.split('-'); return `${MONTHS[+m - 1]} ${+d}`; };
 
-/* Demo "today": the sample data runs to Jun 18, 2026, like the Figma frames. */
-const TODAY = '2026-06-18';
+/* Today in the device's time zone. Sample data is built around it: five full months plus this month so far. */
+const NOW = new Date();
+const TODAY = `${NOW.getFullYear()}-${pad(NOW.getMonth() + 1)}-${pad(NOW.getDate())}`;
 const [TY, TM, TD] = TODAY.split('-').map(Number);
 
-/* ============ Categories & budgets (set in KRW, shown in the main currency) ============ */
+/* ============ Categories (budget = suggested monthly limit in KRW) ============ */
 const CATS = {
   expense: [
     { id: 'housing', name: 'Housing', budget: 1000000 },
@@ -55,7 +56,7 @@ const CATS = {
 const ALL_CATS = [...CATS.expense, ...CATS.income];
 const catOf = id => ALL_CATS.find(c => c.id === id) || CATS.expense[4];
 const color = id => `var(--c-${id})`;
-const budgetTotal = () => CATS.expense.reduce((a, c) => a + conv(c.budget, 'KRW'), 0);   // budgets are set in KRW
+
 const ALERT = 0.8;
 
 /* Bills that repeat every month on a fixed day. */
@@ -66,7 +67,7 @@ const RECURRING = [
 ];
 
 /* ============ Sample data ============ */
-// [day, type, category, merchant, amount, tags, note] — June 2026, matching the Figma story.
+// [day, type, category, merchant, amount, tags, note] — the current month (up to today), from the Figma June story.
 const JUNE = [
   [1, 'expense', 'housing', 'Monthly rent', 850000, ['rent', 'recurring']],
   [1, 'expense', 'transport', 'Metro Pass', 55000, ['commute', 'recurring'], 'T-money monthly top-up'],
@@ -107,7 +108,7 @@ const ABROAD = [
   [12, 'expense', 'shopping', 'Amazon', 34.99, ['online'], 'Phone case', 'USD', 'a6'],
 ];
 
-// Small seeded PRNG so Jan–May look the same on every load.
+// Small seeded PRNG so the earlier months look the same on every load.
 const rng = seed => () => {
   seed = (seed + 0x6D2B79F5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -117,33 +118,36 @@ const rng = seed => () => {
 
 function sampleData() {
   const out = [];
-  const add = (m, d, type, cat, merchant, amount, tags = [], note = '', cur = 'KRW', acc = '') =>
-    out.push({ id: 's' + (out.length + 1), date: `2026-${pad(m)}-${pad(d)}`, type, cat, merchant, amount, cur, acc, tags, note });
+  const add = (y, m, d, type, cat, merchant, amount, tags = [], note = '', cur = 'KRW', acc = '') =>
+    out.push({ id: 's' + (out.length + 1), date: `${y}-${pad(m)}-${pad(d)}`, type, cat, merchant, amount, cur, acc, tags, note });
 
-  for (let m = 1; m <= 5; m++) {
-    const r = rng(m * 97);
+  for (let k = 5; k >= 1; k--) {
+    const first = new Date(TY, TM - 1 - k, 1), y = first.getFullYear(), mm = first.getMonth() + 1;
+    const m = (...a) => add(y, mm, ...a);
+    const r = rng(mm * 97);
     const pick = a => a[Math.floor(r() * a.length)];
-    add(m, 1, 'expense', 'housing', 'Monthly rent', 850000, ['rent', 'recurring']);
-    add(m, 1, 'expense', 'transport', 'Metro Pass', 55000, ['commute', 'recurring']);
-    add(m, 5, 'expense', 'housing', 'Building maintenance', 100000 + Math.round(r() * 30) * 1000, ['utilities', 'recurring']);
-    add(m, 10, 'income', 'salary', 'Monthly salary', 3850000, ['salary']);
-    add(m, 10, 'expense', 'other', 'Phone bill', 59000, ['recurring']);
-    RECURRING.forEach(x => add(m, x.day, 'expense', x.cat, x.merchant, x.amount, ['recurring']));
-    if (r() < 0.6) add(m, 15, 'income', 'side', 'Freelance design', (2 + Math.floor(r() * 5)) * 100000, ['freelance']);
+    m(1, 'expense', 'housing', 'Monthly rent', 850000, ['rent', 'recurring']);
+    m(1, 'expense', 'transport', 'Metro Pass', 55000, ['commute', 'recurring']);
+    m(5, 'expense', 'housing', 'Building maintenance', 100000 + Math.round(r() * 30) * 1000, ['utilities', 'recurring']);
+    m(10, 'income', 'salary', 'Monthly salary', 3850000, ['salary']);
+    m(10, 'expense', 'other', 'Phone bill', 59000, ['recurring']);
+    RECURRING.forEach(x => m(x.day, 'expense', x.cat, x.merchant, x.amount, ['recurring']));
+    if (r() < 0.6) m(15, 'income', 'side', 'Freelance design', (2 + Math.floor(r() * 5)) * 100000, ['freelance']);
 
-    for (let d = 1; d <= daysIn(2026, m - 1); d++) {
-      const wd = new Date(2026, m - 1, d).getDay();
-      if (r() < 0.5) add(m, d, 'expense', 'food', pick(['Station Café', 'Little Finch Café']), pick([4800, 5200, 5500, 6000]), ['coffee']);
-      if (wd > 0 && wd < 6 && r() < 0.65) add(m, d, 'expense', 'food', 'Noon Kitchen', (9 + Math.floor(r() * 3)) * 1000, ['lunch']);
-      if (wd === 0) add(m, d, 'expense', 'food', 'Corner Market', (26 + Math.floor(r() * 18)) * 1000 + pick([0, 400, 800]), ['groceries']);
-      if (r() < 0.1) add(m, d, 'expense', 'shopping', pick(['Olive Young', 'Daiso', 'Musinsa', 'Coupang']), (1 + Math.floor(r() * 8)) * 10000 + pick([0, 4500, 9900]), ['personal']);
-      if (r() < 0.09) add(m, d, 'expense', 'food', pick(['Chicken & beer', 'Korean BBQ dinner', 'Tteokbokki night']), (3 + Math.floor(r() * 4)) * 10000, ['friends']);
-      if (r() < 0.07) add(m, d, 'expense', 'transport', 'Kakao T', (8 + Math.floor(r() * 10)) * 1000, ['taxi']);
+    for (let d = 1; d <= daysIn(y, mm - 1); d++) {
+      const wd = new Date(y, mm - 1, d).getDay();
+      if (r() < 0.5) m(d, 'expense', 'food', pick(['Station Café', 'Little Finch Café']), pick([4800, 5200, 5500, 6000]), ['coffee']);
+      if (wd > 0 && wd < 6 && r() < 0.65) m(d, 'expense', 'food', 'Noon Kitchen', (9 + Math.floor(r() * 3)) * 1000, ['lunch']);
+      if (wd === 0) m(d, 'expense', 'food', 'Corner Market', (26 + Math.floor(r() * 18)) * 1000 + pick([0, 400, 800]), ['groceries']);
+      if (r() < 0.1) m(d, 'expense', 'shopping', pick(['Olive Young', 'Daiso', 'Musinsa', 'Coupang']), (1 + Math.floor(r() * 8)) * 10000 + pick([0, 4500, 9900]), ['personal']);
+      if (r() < 0.09) m(d, 'expense', 'food', pick(['Chicken & beer', 'Korean BBQ dinner', 'Tteokbokki night']), (3 + Math.floor(r() * 4)) * 10000, ['friends']);
+      if (r() < 0.07) m(d, 'expense', 'transport', 'Kakao T', (8 + Math.floor(r() * 10)) * 1000, ['taxi']);
     }
   }
-  // Only June is linked to accounts: earlier months are already in the opening balances.
-  ABROAD.forEach(([d, ...rest]) => add(6, d, ...rest));
-  JUNE.forEach(([d, type, cat, merchant, amount, tags, note]) => add(6, d, type, cat, merchant, amount, tags, note, 'KRW', cat === 'shopping' ? 'a4' : 'a1'));
+  // Only this month is linked to accounts: earlier months are already in the opening balances.
+  ABROAD.filter(([d]) => d <= TD).forEach(([d, ...rest]) => add(TY, TM, d, ...rest));
+  JUNE.filter(([d]) => d <= TD).forEach(([d, type, cat, merchant, amount, tags, note]) =>
+    add(TY, TM, d, type, cat, merchant, amount, tags, note, 'KRW', cat === 'shopping' ? 'a4' : 'a1'));
   return out;
 }
 
@@ -176,7 +180,12 @@ let accounts;
 try { accounts = JSON.parse(localStorage.getItem(ACC_KEY)); } catch (e) { accounts = null; }
 if (!Array.isArray(accounts)) accounts = sampleAccounts();
 // Data saved before multi-currency: everything was KRW and accounts held a fixed balance.
+// Also drops malformed records, so hand-edited storage can't break rendering.
 function migrate() {
+  entries = entries.filter(t => t && typeof t.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (t.type === 'expense' || t.type === 'income') &&
+    ALL_CATS.some(c => c.id === t.cat) && Number.isFinite(t.amount) && t.amount > 0 && typeof t.merchant === 'string');
+  accounts = accounts.filter(a => a && typeof a.id === 'string' && typeof a.name === 'string' && Object.hasOwn(KINDS, a.kind) && KINDS[a.kind].side === a.side);
+  entries.forEach(t => { t.tags = Array.isArray(t.tags) ? t.tags.map(String) : []; t.note = String(t.note ?? ''); });
   entries.forEach(t => { if (!CURS.includes(t.cur)) t.cur = 'KRW'; if (typeof t.acc !== 'string') t.acc = ''; });
   accounts.forEach(a => {
     if (!CURS.includes(a.cur)) a.cur = 'KRW';
@@ -188,10 +197,29 @@ migrate();
 const accBal = a => entries.reduce((s, t) => t.acc !== a.id ? s
   : s + conv(t.amount, t.cur, a.cur) * ((t.type === 'income') === (a.side === 'asset') ? 1 : -1), a.opening);
 const persistAcc = () => { try { localStorage.setItem(ACC_KEY, JSON.stringify(accounts)); } catch (e) { /* ignore */ } };
-let birth = (() => { try { return localStorage.getItem(BIRTH_KEY); } catch (e) { return null; } })() || '2001-03-14';
+let birth = (() => { try { return localStorage.getItem(BIRTH_KEY); } catch (e) { return null; } })() || '';
+// Strict YYYY-MM-DD check: real calendar date, not in the future.
+function checkDate(s, what = 'date') {
+  const [y, m, d] = /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split('-').map(Number) : [];
+  const dt = y && new Date(y, m - 1, d);
+  if (!dt || y < 1900 || dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return `Enter a valid ${what}.`;
+  return s > TODAY ? 'This date is in the future.' : '';
+}
+
+/* Budgets: an overall monthly cap and optional per-category limits, saved in the currency they were set in. */
+const BUD_KEY = 'pulselog.v2.budgets';
+const suggestedBudgets = () => ({ cur: 'KRW', cap: CATS.expense.reduce((a, c) => a + c.budget, 0), cats: Object.fromEntries(CATS.expense.map(c => [c.id, c.budget])) });
+const okLimit = v => v === null || (Number.isFinite(v) && v > 0);
+const okBudgets = b => b && CURS.includes(b.cur) && okLimit(b.cap) && b.cats && typeof b.cats === 'object' && Object.values(b.cats).every(okLimit);
+let budgets = (() => { try { return JSON.parse(localStorage.getItem(BUD_KEY)); } catch (e) { return null; } })();
+if (!okBudgets(budgets)) budgets = suggestedBudgets();
+const persistBud = () => { try { localStorage.setItem(BUD_KEY, JSON.stringify(budgets)); } catch (e) { /* ignore */ } };
+const capMain = () => (budgets.cap == null ? null : conv(budgets.cap, budgets.cur));
+const limitMain = id => (budgets.cats[id] == null ? null : conv(budgets.cats[id], budgets.cur));
 
 const view = { y: TY, m: TM - 1, page: 'dash', day: null };
-const FIRST = { y: 2026, m: 0 };          // earliest month with sample data
+// Earliest month the switcher can reach: the oldest entry, or this month.
+const firstYm = () => entries.reduce((a, t) => (t.date.slice(0, 7) < a ? t.date.slice(0, 7) : a), ym(TY, TM - 1));
 
 const inMonth = (y, m) => entries.filter(t => t.date.startsWith(ym(y, m)));
 const total = (list, type) => list.reduce((a, t) => a + (t.type === type ? toMain(t) : 0), 0);
@@ -370,24 +398,25 @@ function renderDash() {
   $('#recurValue').textContent = due.length ? `${due.length} upcoming · ${money(due.reduce((a, r) => a + conv(r.amount, 'KRW'), 0))}` : 'Nothing due';
   $('#recurSub').textContent = due.length ? `#recurring · next ${MONTHS[m]} ${due[0].day}` : '#recurring';
 
-  // Budgets
-  const BUDGET_TOTAL = budgetTotal(), used = exp / BUDGET_TOTAL;
-  $('#budgetPct').textContent = `${Math.round(used * 100)}% used`;
-  $('#budgetSpent').textContent = `${money(exp)} of ${money(BUDGET_TOTAL)}`;
+  // Budgets (blank cap or limit = unlimited)
+  const cap = capMain(), used = cap ? exp / cap : 0;
+  $('#budgetPct').textContent = cap ? `${Math.round(used * 100)}% used` : 'No limit';
+  $('#budgetSpent').textContent = cap ? `${money(exp)} of ${money(cap)}` : `${money(exp)} spent`;
+  $('#budgetMeter').hidden = $('#budgetAlert').hidden = !cap;
   const fill = $('#budgetFill');
   fill.style.width = `${Math.min(used, 1) * 100}%`;
   fill.className = 'meter-fill' + (used >= 1 ? ' over' : used >= ALERT ? ' warn' : '');
-  const left = BUDGET_TOTAL - exp, rest = daysIn(y, m) - n;
-  $('#budgetNote').textContent = left < 0 ? `${money(-left)} over budget`
+  const left = (cap || 0) - exp, rest = daysIn(y, m) - n;
+  $('#budgetNote').textContent = !cap ? 'No overall limit set. Tap Edit to add one.' : left < 0 ? `${money(-left)} over budget`
     : rest > 0 && n > 0 ? `${money(left)} left  ·  ${money(left / rest)}/day for ${rest} days` : `${money(left)} left`;
 
-  const byCat = CATS.expense.map(c => ({ ...c, budget: conv(c.budget, 'KRW'), amount: total(expenses.filter(t => t.cat === c.id), 'expense') }));
+  const byCat = CATS.expense.map(c => ({ ...c, limit: limitMain(c.id), amount: total(expenses.filter(t => t.cat === c.id), 'expense') }));
   $('#budgetRows').innerHTML = byCat.map(c => `
-    <div class="budget-row${c.amount > c.budget ? ' over' : ''}" style="--dot:${color(c.id)}">
+    <div class="budget-row${c.limit && c.amount > c.limit ? ' over' : ''}" style="--dot:${color(c.id)}">
       <span class="cat-name"><i class="dot"></i>${esc(c.name)}</span>
-      <span class="track" role="progressbar" aria-label="${esc(c.name)} budget" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((c.amount / c.budget) * 100)}">
-        <span style="width:${Math.min(c.amount / c.budget, 1) * 100}%"></span></span>
-      <span class="muted-11">${money(c.amount)} / ${money(c.budget)}</span>
+      <span class="track"${c.limit ? ` role="progressbar" aria-label="${esc(c.name)} budget" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((c.amount / c.limit) * 100)}"` : ''}>
+        <span style="width:${c.limit ? Math.min(c.amount / c.limit, 1) * 100 : 0}%"></span></span>
+      <span class="muted-11">${money(c.amount)} / ${c.limit ? money(c.limit) : 'no limit'}</span>
     </div>`).join('');
 
   // Where it went
@@ -578,11 +607,16 @@ function ageOn(iso, on = TODAY) {
 function renderProfile() {
   $('#profileAccCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
   $('#birth').value = birth;
-  $('#age').textContent = `· ${ageOn(birth)} yrs`;
+  $('#birth').max = TODAY;
+  $('#age').textContent = birth ? `· ${ageOn(birth)} yrs` : 'Not set';
   document.querySelector(`input[name="currency"][value="${MAIN}"]`).checked = true;
-  $('#rateNote').textContent = rateInfo.date
-    ? `Rates from the European Central Bank, ${rateInfo.date}. Totals use the latest rate for every date.`
-    : 'Offline: using built-in approximate rates until live ones load.';
+  const session = lsGet(SESSION_KEY);
+  $('#userName').textContent = session && session !== 'offline' ? session : 'You';
+  $('#userSub').textContent = session && session !== 'offline' ? 'Local account · data stays in this browser' : 'Offline · data stays in this browser';
+  // Say exactly how conversion works: one latest rate for every entry, whatever its date.
+  const per = CURS.filter(c => c !== MAIN).map(c => { const u = c === 'JPY' ? 100 : 1; return `${u} ${c} = ${money(conv(u, c))}`; }).join(' · ');
+  $('#rateNote').textContent = `${per}. ${rateInfo.date ? `ECB rates from ${rateInfo.date}` : 'Built-in approximate rates (offline)'}. ` +
+    'Every entry converts at these latest rates, whatever its date. Saved amounts never change.';
 }
 // Main currency only changes how totals are shown; stored amounts never change.
 $('#curSeg').addEventListener('change', e => {
@@ -595,7 +629,7 @@ fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,KRW,JPY')
   .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
   .then(d => {
     const rates = { EUR: 1, ...d.rates };
-    if (!okRates(rates) || typeof d.date !== 'string') return;
+    if (!okRates(rates) || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return;
     rateInfo = { rates, date: d.date };
     try { localStorage.setItem(RATE_KEY, JSON.stringify(rateInfo)); } catch (e) { /* ignore */ }
     render();
@@ -603,7 +637,9 @@ fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,KRW,JPY')
   .catch(() => { /* offline: keep cached or fallback rates */ });
 $('#toReport').addEventListener('click', () => setPage('report'));
 $('#birth').addEventListener('change', e => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) || e.target.value > TODAY) { e.target.value = birth; return; }
+  clearErrors();
+  const err = checkDate(e.target.value, 'birthdate');
+  if (err) { invalid(e.target, '#eBirth', err); e.target.value = birth; return; }
   birth = e.target.value;
   try { localStorage.setItem(BIRTH_KEY, birth); } catch (err) { /* ignore */ }
   renderProfile();
@@ -629,7 +665,7 @@ $('#exportCsv').addEventListener('click', () => {
   say(`Exported ${entries.length} entries.`);
 });
 $('#backupJson').addEventListener('click', () => {
-  download('pulselog-backup.json', JSON.stringify({ app: 'pulselog', version: 2, main: MAIN, entries, accounts, birth }, null, 2), 'application/json');
+  download('pulselog-backup.json', JSON.stringify({ app: 'pulselog', version: 2, main: MAIN, entries, accounts, budgets, birth }, null, 2), 'application/json');
   say('Backup downloaded.');
 });
 
@@ -638,7 +674,7 @@ const okEntry = t => t && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (t.type === 'exp
   Number.isFinite(t.amount) && t.amount > 0 && typeof t.merchant === 'string' && ALL_CATS.some(c => c.id === t.cat) &&
   (t.cur == null || CURS.includes(t.cur)) && (t.acc == null || typeof t.acc === 'string');
 const okAcc = a => a && typeof a.name === 'string' && (a.side === 'asset' || a.side === 'liability') &&
-  Number.isFinite(a.opening ?? a.balance) && KINDS[a.kind] && (a.cur == null || CURS.includes(a.cur));
+  Number.isFinite(a.opening ?? a.balance) && Object.hasOwn(KINDS, a.kind) && (a.cur == null || CURS.includes(a.cur));
 $('#restoreBtn').addEventListener('click', () => $('#restoreFile').click());
 $('#restoreFile').addEventListener('change', async e => {
   const file = e.target.files[0];
@@ -653,13 +689,112 @@ $('#restoreFile').addEventListener('change', async e => {
     if (Array.isArray(data.accounts) && data.accounts.every(okAcc)) accounts = data.accounts.map((a, i) => ({ ...a, id: String(a.id || 'ra' + i) }));
     if (CURS.includes(data.main)) { MAIN = data.main; try { localStorage.setItem(MAIN_KEY, MAIN); } catch (err) { /* ignore */ } }
     migrate();
-    if (typeof data.birth === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.birth)) { birth = data.birth; try { localStorage.setItem(BIRTH_KEY, birth); } catch (err) { /* ignore */ } }
+    if (okBudgets(data.budgets)) { budgets = data.budgets; persistBud(); }
+    if (typeof data.birth === 'string' && !checkDate(data.birth)) { birth = data.birth; try { localStorage.setItem(BIRTH_KEY, birth); } catch (err) { /* ignore */ } }
     persist(); persistAcc(); render();
     say(`Restored ${entries.length} entries and ${accounts.length} accounts.`);
   } catch (err) {
     say('That file isn\'t a PulseLog backup, so nothing was changed.');
   }
 });
+
+/* ============ Login / Sign-up & setup (local only) ============ */
+// shortcut: a local, single-account gate for this browser, not real authentication; add a backend before any syncing.
+const USER_KEY = 'pulselog.v2.user', SESSION_KEY = 'pulselog.v2.session', SETUP_KEY = 'pulselog.v2.setup';
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const hashPass = async (salt, pass) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}:${pass}`)));
+const authForm = $('#authForm'), setupForm = $('#setupForm');
+const modeVal = () => authForm.elements.mode.value;
+
+function showGate() {
+  const gate = !lsGet(SESSION_KEY) ? 'auth' : !lsGet(SETUP_KEY) ? 'setup' : '';
+  if (gate) document.body.dataset.gate = gate; else delete document.body.dataset.gate;
+  $('#authView').hidden = gate !== 'auth';
+  $('#setupView').hidden = gate !== 'setup';
+  if (gate === 'auth') { syncMode(); $('#auEmail').focus(); }
+  if (gate === 'setup') { $('#suBirth').value = birth; setupForm.elements.sucur.value = MAIN; paintSetup(); }
+  if (!gate) setPage('dash');
+}
+function syncMode() {
+  const up = modeVal() === 'signup';
+  clearErrors();
+  $('#confirmField').hidden = !up;
+  $('#auPass').autocomplete = up ? 'new-password' : 'current-password';
+  $('#authSubmit span').textContent = up ? 'Create account' : 'Continue';
+}
+authForm.addEventListener('change', e => { if (e.target.name === 'mode') syncMode(); });
+authForm.addEventListener('click', e => {
+  const eye = e.target.closest('[data-eye]');
+  if (!eye) return;
+  const input = eye.parentElement.querySelector('input'), show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  eye.setAttribute('aria-pressed', show);
+  eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+});
+authForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  clearErrors();
+  const up = modeVal() === 'signup';
+  const email = $('#auEmail').value.trim().toLowerCase(), pass = $('#auPass').value;
+  const bad = [
+    !EMAIL_RE.test(email) && invalid($('#auEmail'), '#eAuEmail', 'Enter a valid email, like name@example.com.'),
+    !pass ? invalid($('#auPass'), '#eAuPass', 'Enter your password.')
+      : up && pass.length < 8 && invalid($('#auPass'), '#eAuPass', 'Use at least 8 characters.'),
+    up && $('#auPass2').value !== pass && invalid($('#auPass2'), '#eAuPass2', 'Passwords don\'t match.'),
+  ].find(Boolean);
+  if (bad) { bad.focus(); return; }
+  if (!window.crypto || !crypto.subtle) { invalid($('#auPass'), '#eAuPass', 'This browser can\'t keep a local account here. Use Continue offline instead.'); return; }
+
+  let user = null;
+  try { user = JSON.parse(lsGet(USER_KEY)); } catch (err) { /* treat as none */ }
+  if (up) {
+    if (user && user.email) { invalid($('#auEmail'), '#eAuEmail', 'This browser already has a local account. Sign in instead.').focus(); return; }
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    lsSet(USER_KEY, JSON.stringify({ email, salt, hash: await hashPass(salt, pass) }));
+    lsSet(SETUP_KEY, null);
+  } else {
+    if (!user || user.email !== email) { invalid($('#auEmail'), '#eAuEmail', 'No local account with this email on this browser.').focus(); return; }
+    if (await hashPass(user.salt, pass) !== user.hash) { invalid($('#auPass'), '#eAuPass', 'Incorrect password. Try again.').focus(); return; }
+  }
+  authForm.reset();
+  lsSet(SESSION_KEY, email);
+  showGate();
+});
+$('#offlineBtn').addEventListener('click', () => { authForm.reset(); lsSet(SESSION_KEY, 'offline'); showGate(); });
+$('#signOut').addEventListener('click', () => { lsSet(SESSION_KEY, null); showGate(); });
+
+// Setup: birthdate typed as YYYY-MM-DD, with the age shown live once the date is valid.
+const CUR_NAMES = { KRW: 'Korean won', USD: 'US dollar', EUR: 'Euro', JPY: 'Japanese yen' };
+function paintSetup(showErr) {
+  const v = $('#suBirth').value, err = v && checkDate(v, 'date');
+  clearErrors();
+  if (err && (showErr || v.length === 10)) invalid($('#suBirth'), '#eSuBirth', err);
+  $('#suAge').innerHTML = v && !err ? `${ageOn(v)}<small>yrs</small>` : '—';
+  const cur = setupForm.elements.sucur.value;
+  $('#suCurNote').textContent = `${CUR_NAMES[cur]} (${sym(cur)}) · Used for totals across PulseLog.`;
+}
+$('#suBirth').addEventListener('input', e => {
+  const d = e.target.value.replace(/\D/g, '').slice(0, 8);
+  e.target.value = [d.slice(0, 4), d.slice(4, 6), d.slice(6)].filter(Boolean).join('-');
+  paintSetup();
+});
+$('#suBirth').addEventListener('blur', () => paintSetup(true));
+setupForm.addEventListener('change', e => { if (e.target.name === 'sucur') paintSetup(); });
+setupForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('#suBirth').value;
+  if (v && checkDate(v, 'date')) { paintSetup(true); $('#suBirth').focus(); return; }
+  birth = v;
+  lsSet(BIRTH_KEY, birth || null);
+  MAIN = setupForm.elements.sucur.value;
+  lsSet(MAIN_KEY, MAIN);
+  lsSet(SETUP_KEY, '1');
+  showGate();
+});
+$('#suSkip').addEventListener('click', () => { lsSet(SETUP_KEY, '1'); showGate(); });
 
 /* ============ Pages ============ */
 const PAGES = {
@@ -673,7 +808,7 @@ function render() {
   const { y, m, page } = view, cfg = PAGES[page];
   $('#monthLabel').textContent = `${MONTHS_LONG[m]} ${y}`;
   $('#mainCur').textContent = $('#nwCur').textContent = MAIN;
-  $('#prevMonth').disabled = ym(y, m) <= ym(FIRST.y, FIRST.m);
+  $('#prevMonth').disabled = ym(y, m) <= firstYm();
   $('#nextMonth').disabled = ym(y, m) >= ym(TY, TM - 1);
   Object.keys(PAGES).forEach(p => { $(`#page-${p}`).hidden = p !== page; });
   $('#pageHead').hidden = page === 'dash';
@@ -847,6 +982,7 @@ function fill(t) {
   f.amount.value = t.amount ? plain(t.amount, f.cur.value) : '';
   f.merchant.value = t.merchant || '';
   f.date.value = t.date || TODAY;
+  f.date.max = TODAY;
   fillCats(t.type, t.cat);
   tags = [...(t.tags || [])];
   paintTags();
@@ -917,17 +1053,18 @@ form.addEventListener('submit', e => {
     !amount && invalid(f.amount, '#eAmount', `Enter an amount above ${money(0, cur)}.`),
     !merchant && invalid(f.merchant, '#eMerchant', 'Add a merchant or source.'),
     !f.cat.value && invalid(f.cat, '#eCat', 'Pick a category.'),
+    checkDate(f.date.value) && invalid(f.date, '#eDate', checkDate(f.date.value) === 'This date is in the future.' ? 'Pick today or an earlier date.' : 'Pick a valid date.'),
   ].find(Boolean);
   if (bad) { bad.focus(); return; }
 
-  const data = { type: typeVal(), amount, cur, acc: f.acc.value, merchant, date: f.date.value || TODAY, cat: f.cat.value, tags: [...tags], note: f.note.value.trim() };
+  const data = { type: typeVal(), amount, cur, acc: f.acc.value, merchant, date: f.date.value, cat: f.cat.value, tags: [...tags], note: f.note.value.trim() };
   if (editing) Object.assign(editing, data);
   else entries.push({ id: 'u' + Date.now().toString(36), ...data });
   persist();
 
   // Jump to the month the entry landed in (clamped to the months the app shows).
   const [ey, em] = data.date.split('-').map(Number);
-  if (ym(ey, em - 1) >= ym(FIRST.y, FIRST.m) && ym(ey, em - 1) <= ym(TY, TM - 1)) { view.y = ey; view.m = em - 1; }
+  if (ym(ey, em - 1) <= ym(TY, TM - 1)) { view.y = ey; view.m = em - 1; }
   render();
   closeSheet();
 });
@@ -1001,11 +1138,59 @@ twoTap(accDel, () => {
   closeDialog(accSheet);
 });
 
+/* ============ Budgets sheet ============ */
+const budSheet = $('#budSheet'), budForm = $('#budForm'), budClear = $('#budClear');
+const asField = v => (v == null ? '' : plain(roundCur(v, MAIN), MAIN));
+function fillBudgets(cap, limit) {
+  clearErrors();
+  $('#bSym').textContent = sym(MAIN);
+  $('#bCap').value = asField(cap);
+  $('#bRows').innerHTML = CATS.expense.map(c => `
+    <div class="limit-row" style="--dot:${color(c.id)}">
+      <label class="cat-name" for="bl-${c.id}"><i class="dot"></i>${esc(c.name)}</label>
+      <span class="input money"><span aria-hidden="true">${esc(sym(MAIN))}</span>
+        <input id="bl-${c.id}" data-cat="${c.id}" autocomplete="off" placeholder="No limit" value="${asField(limit(c.id))}"></span>
+    </div>`).join('');
+  budForm.querySelectorAll('input').forEach(i => { i.inputMode = DEC(MAIN) ? 'decimal' : 'numeric'; });
+}
+function openBudgets() {
+  budClear.disarm();
+  fillBudgets(capMain(), limitMain);
+  openDialog(budSheet);
+  $('#bCap').focus();
+}
+$('#editBudgets').addEventListener('click', openBudgets);
+$('#bSuggest').addEventListener('click', () => {
+  const sg = suggestedBudgets();
+  fillBudgets(conv(sg.cap, sg.cur), id => conv(sg.cats[id], sg.cur));
+});
+budForm.addEventListener('input', e => { if (e.target.matches('input')) typed(e.target, MAIN); });
+budForm.addEventListener('submit', e => {
+  e.preventDefault();
+  clearErrors();
+  const cap = parseAmount($('#bCap').value, MAIN) || null;
+  const cats = {};
+  budForm.querySelectorAll('[data-cat]').forEach(i => { cats[i.dataset.cat] = parseAmount(i.value, MAIN) || null; });
+  const sum = Object.values(cats).reduce((a, v) => a + (v || 0), 0);
+  if (cap && sum > cap) { invalid($('#bCap'), '#eBCap', `Category limits add up to ${money(sum)}, more than this limit.`).focus(); return; }
+  budgets = { cur: MAIN, cap, cats };
+  persistBud();
+  render();
+  closeDialog(budSheet);
+});
+twoTap(budClear, () => {
+  budgets = { cur: MAIN, cap: null, cats: {} };
+  persistBud();
+  render();
+  closeDialog(budSheet);
+});
+
 twoTap($('#resetData'), () => {
-  try { [KEY, ACC_KEY, BIRTH_KEY].forEach(k => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
-  entries = sampleData(); accounts = sampleAccounts(); birth = '2001-03-14';
+  try { [KEY, ACC_KEY, BIRTH_KEY, BUD_KEY].forEach(k => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
+  entries = sampleData(); accounts = sampleAccounts(); budgets = suggestedBudgets(); birth = '';
   render();
   say('Sample data restored.');
 });
 
 render();
+showGate();
