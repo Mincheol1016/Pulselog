@@ -125,6 +125,27 @@ try { entries = JSON.parse(localStorage.getItem(KEY)); } catch (e) { entries = n
 if (!Array.isArray(entries)) entries = sampleData();
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch (e) { /* private mode: keep in memory */ } };
 
+const ACC_KEY = 'pulselog.v2.accounts', BIRTH_KEY = 'pulselog.v2.birth';
+const KINDS = {
+  cash: { label: 'Cash account', icon: 'wallet', side: 'asset' },
+  savings: { label: 'Savings account', icon: 'bank', side: 'asset' },
+  invest: { label: 'Brokerage', icon: 'chart', side: 'asset' },
+  card: { label: 'Credit card', icon: 'card', side: 'liability' },
+  loan: { label: 'Loan', icon: 'loan', side: 'liability' },
+};
+const sampleAccounts = () => [
+  { id: 'a1', name: 'Checking', side: 'asset', kind: 'cash', balance: 3480000 },
+  { id: 'a2', name: 'Savings', side: 'asset', kind: 'savings', balance: 12500000 },
+  { id: 'a3', name: 'Investment account', side: 'asset', kind: 'invest', balance: 8600000 },
+  { id: 'a4', name: 'Credit card', side: 'liability', kind: 'card', balance: 1240000 },
+  { id: 'a5', name: 'Student loan', side: 'liability', kind: 'loan', balance: 5600000 },
+];
+let accounts;
+try { accounts = JSON.parse(localStorage.getItem(ACC_KEY)); } catch (e) { accounts = null; }
+if (!Array.isArray(accounts)) accounts = sampleAccounts();
+const persistAcc = () => { try { localStorage.setItem(ACC_KEY, JSON.stringify(accounts)); } catch (e) { /* ignore */ } };
+let birth = (() => { try { return localStorage.getItem(BIRTH_KEY); } catch (e) { return null; } })() || '2001-03-14';
+
 const view = { y: TY, m: TM - 1, page: 'dash', day: null };
 const FIRST = { y: 2026, m: 0 };          // earliest month with sample data
 
@@ -137,19 +158,28 @@ const elapsed = (y, m) => {
 };
 
 /* ============ Theme ============ */
+// Preference is 'system' (nothing stored), 'light' or 'dark'.
 const themeBtn = $('#themeBtn');
-function applyTheme(t) {
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+const themePref = () => { try { return localStorage.getItem('pulselog.theme') || 'system'; } catch (e) { return 'system'; } };
+function applyTheme() {
+  const pref = themePref();
+  const t = pref === 'system' ? (darkMQ.matches ? 'dark' : 'light') : pref;
   document.documentElement.dataset.theme = t;
   themeBtn.querySelector('use').setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
   themeBtn.setAttribute('aria-label', t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
   document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#0e141b' : '#f3f5f8';
+  const radio = document.querySelector(`#themeSeg input[value="${pref}"]`);
+  if (radio) radio.checked = true;
 }
-themeBtn.addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  try { localStorage.setItem('pulselog.theme', next); } catch (e) { /* ignore */ }
-  applyTheme(next);
-});
-applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+function setTheme(pref) {
+  try { pref === 'system' ? localStorage.removeItem('pulselog.theme') : localStorage.setItem('pulselog.theme', pref); } catch (e) { /* ignore */ }
+  applyTheme();
+}
+themeBtn.addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+$('#themeSeg').addEventListener('change', e => setTheme(e.target.value));
+darkMQ.addEventListener('change', applyTheme);
+applyTheme();
 
 /* ============ Charts ============ */
 const niceMax = v => {
@@ -342,45 +372,269 @@ function renderDash() {
   renderMonthPlot(y, m);
 }
 
-/* Placeholder for the screens that come next: a plain list so entries can be edited. */
-function renderOther() {
-  const titles = { tx: 'Transactions', report: 'Report', profile: 'Profile' };
-  $('#otherTitle').textContent = titles[view.page];
-  const list = inMonth(view.y, view.m).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-  $('#recentList').innerHTML = list.length ? list.map(t => `
-    <button type="button" class="entry-row" data-id="${esc(t.id)}">
-      <span class="entry-main"><b>${esc(t.merchant)}</b>
-        <span class="entry-meta" style="--dot:${color(t.cat)}"><i class="dot"></i>${esc(catOf(t.cat).name)} · ${shortDate(t.date)}</span></span>
-      <span class="entry-amt ${t.type === 'income' ? 'c-inc' : 'c-exp'}">${t.type === 'income' ? '+' : '−'}${krw(t.amount)}</span>
-    </button>`).join('') : '<p class="empty">No entries this month.</p>';
+/* ============ Transactions ============ */
+const tx = { q: '', type: 'all', cat: 'all', scope: 'month', tag: '', view: 'daily', day: TD, open: false };
+const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const dayLabel = iso => { const d = new Date(iso + 'T00:00'); return `${WEEK[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`; };
+const signed = n => (n > 0 ? '+' : '') + krw(n);
+const iconFor = t => t.tags.includes('coffee') ? 'coffee' : t.tags.includes('groceries') ? 'basket'
+  : ({ housing: 'home', food: 'food', transport: 'train', shopping: 'bag', other: 'receipt' })[t.cat] || 'wallet';
+const activeFilters = () => (tx.type !== 'all') + (tx.cat !== 'all') + (tx.scope !== 'month') + !!tx.tag;
+
+function txFiltered() {
+  const q = tx.q.trim().toLowerCase();
+  const month = ym(view.y, view.m);
+  return entries.filter(t =>
+    (tx.scope === 'all' || t.date.startsWith(month)) &&
+    (tx.type === 'all' || t.type === tx.type) &&
+    (tx.cat === 'all' || t.cat === tx.cat) &&
+    (!tx.tag || t.tags.includes(tx.tag)) &&
+    (!q || [t.merchant, t.note, catOf(t.cat).name, ...t.tags.map(x => '#' + x), t.amount, t.amount.toLocaleString('en-US')]
+      .join(' ').toLowerCase().includes(q)));
 }
 
+const txRow = t => `
+  <button type="button" class="tx-row" data-id="${esc(t.id)}" style="--dot:${color(t.cat)}">
+    <span class="tx-ic"><svg class="ic ic-17"><use href="#i-${iconFor(t)}"/></svg></span>
+    <span class="tx-main"><b>${esc(t.merchant)}</b>
+      <span class="tx-meta"><i class="dot"></i>${esc(catOf(t.cat).name)}${t.tags[0] ? `<span class="hashtag">#${esc(t.tags[0])}</span>` : ''}</span></span>
+    <span class="tx-amt ${t.type === 'income' ? 'c-inc' : 'c-exp'}">${t.type === 'income' ? '+' : '−'}${krw(t.amount)}</span>
+    <svg class="ic ic-14"><use href="#i-right"/></svg>
+  </button>`;
+
+function dayGroup(date, list) {
+  const net = total(list, 'income') - total(list, 'expense');
+  return `<div class="day-group">
+    <div class="day-head"><span>${dayLabel(date)}</span><span class="${net < 0 ? 'c-exp' : 'c-inc'}">${signed(net)}</span></div>
+    <div class="tx-list">${list.map(txRow).join('')}</div></div>`;
+}
+
+const emptyCard = (title, text, clear) => `
+  <div class="empty-card">
+    <span class="empty-badge"><svg class="ic ic-18"><use href="#i-search"/></svg></span>
+    <h3>${title}</h3><p>${text}</p>
+    ${clear ? '<button type="button" class="btn-line" data-clear>Clear filters</button>' : ''}
+  </div>`;
+
+function renderTxBody() {
+  const list = txFiltered().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const filtered = tx.q.trim() || activeFilters();
+  const body = $('#txBody');
+
+  if (tx.view === 'cal') {
+    const { y, m } = view, n = elapsed(y, m), month = ym(y, m);
+    const spend = Array(daysIn(y, m) + 1).fill(0);
+    list.forEach(t => { if (t.type === 'expense' && t.date.startsWith(month)) spend[+t.date.slice(8)] += t.amount; });
+    if (tx.day > daysIn(y, m)) tx.day = n || 1;
+    const lead = (new Date(y, m, 1).getDay() + 6) % 7;              // Monday-first
+    const cells = lead + daysIn(y, m), trail = (7 - (cells % 7)) % 7;
+    const blank = '<span class="cal-blank" aria-hidden="true">·</span>';
+    const days = Array.from({ length: daysIn(y, m) }, (_, i) => {
+      const d = i + 1;
+      return `<button type="button" class="cal-day${d <= n ? ' past' : ''}" data-cal="${d}" aria-pressed="${d === tx.day}"
+        aria-label="${MONTHS[m]} ${d}${spend[d] ? `, spent ${krw(spend[d])}` : ''}">${d}${spend[d] ? `<small>${compact(spend[d])}</small>` : ''}</button>`;
+    }).join('');
+    const iso = `${month}-${pad(tx.day)}`;
+    const dayList = list.filter(t => t.date === iso);
+    body.innerHTML = `
+      <div class="calendar">
+        <div class="cal-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span class="cal-dow">${d}</span>`).join('')}
+          ${blank.repeat(lead)}${days}${blank.repeat(trail)}</div>
+        <div class="cal-key"><i class="dot dot-acc"></i>Daily spending  ·  KRW</div>
+      </div>
+      ${dayList.length ? dayGroup(iso, dayList) : `<p class="muted-12 empty">Nothing logged on ${MONTHS[m]} ${tx.day}.</p>`}`;
+    return;
+  }
+
+  if (!list.length) {
+    body.innerHTML = filtered ? emptyCard('No entries match these filters', 'Try clearing your filters to see more entries.', true)
+      : emptyCard('No entries this month', 'Tap Add entry to log your first one.', false);
+    return;
+  }
+  const byDay = new Map();
+  list.forEach(t => (byDay.get(t.date) || byDay.set(t.date, []).get(t.date)).push(t));
+  body.innerHTML = `<div class="section-head"><h2>Daily activity</h2><span class="muted-11">${filtered ? `${list.length} found · ` : ''}Latest first</span></div>` +
+    [...byDay].map(([d, l]) => dayGroup(d, l)).join('');
+}
+
+function renderTx() {
+  // Tag chips: the two workflow tags first, then the most used ones.
+  const freq = {};
+  entries.forEach(t => t.tags.forEach(x => { freq[x] = (freq[x] || 0) + 1; }));
+  const chips = [...new Set(['reimbursable', 'recurring', ...Object.keys(freq).sort((a, b) => freq[b] - freq[a])])].slice(0, 8);
+  $('#tagChips').innerHTML = chips.map(x => `<button type="button" class="chip" data-tag="${esc(x)}" aria-pressed="${tx.tag === x}">#${esc(x)}${tx.tag === x ? '<svg class="ic"><use href="#i-close"/></svg>' : ''}</button>`).join('');
+  const count = activeFilters();
+  $('#filterCount').hidden = !count;
+  $('#filterCount').textContent = count;
+  document.querySelectorAll('.view-switch [data-view]').forEach(b => b.setAttribute('aria-selected', b.dataset.view === tx.view));
+  renderTxBody();
+}
+
+$('#fltCat').innerHTML = '<option value="all">All categories</option>' + ALL_CATS.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+$('#q').addEventListener('input', e => { tx.q = e.target.value; renderTxBody(); });
+$('#filterBtn').addEventListener('click', e => {
+  tx.open = !tx.open;
+  e.currentTarget.setAttribute('aria-expanded', tx.open);
+  $('#filterPanel').hidden = !tx.open;
+});
+$('#filterPanel').addEventListener('change', e => {
+  tx[{ fltType: 'type', fltCat: 'cat', fltScope: 'scope' }[e.target.id]] = e.target.value;
+  renderTx();
+});
+$('#tagChips').addEventListener('click', e => {
+  const c = e.target.closest('[data-tag]');
+  if (!c) return;
+  tx.tag = tx.tag === c.dataset.tag ? '' : c.dataset.tag;
+  renderTx();
+  $(`#tagChips [data-tag="${CSS.escape(c.dataset.tag)}"]`).focus();
+});
+document.querySelector('.view-switch').addEventListener('click', e => {
+  const b = e.target.closest('[data-view]');
+  if (b) { tx.view = b.dataset.view; renderTx(); }
+});
+$('#txBody').addEventListener('click', e => {
+  const row = e.target.closest('[data-id]'), day = e.target.closest('[data-cal]');
+  if (row) openSheet(byId(row.dataset.id));
+  else if (day) { tx.day = +day.dataset.cal; renderTxBody(); $(`[data-cal="${tx.day}"]`).focus(); }
+  else if (e.target.closest('[data-clear]')) {
+    Object.assign(tx, { q: '', type: 'all', cat: 'all', scope: 'month', tag: '' });
+    $('#q').value = ''; $('#fltType').value = 'all'; $('#fltCat').value = 'all'; $('#fltScope').value = 'month';
+    renderTx();
+  }
+});
+
+/* ============ Report ============ */
+const accSum = side => accounts.reduce((a, x) => a + (x.side === side ? x.balance : 0), 0);
+function renderReport() {
+  const assets = accSum('asset'), liab = accSum('liability');
+  $('#nwValue').textContent = krw(assets - liab);
+  $('#assetsValue').textContent = krw(assets);
+  $('#liabValue').textContent = krw(liab);
+  $('#accCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
+  $('#accGroups').innerHTML = [['asset', 'Assets', 'var(--inc)'], ['liability', 'Liabilities', 'var(--exp)']].map(([side, title, c]) => {
+    const list = accounts.filter(a => a.side === side);
+    if (!list.length) return '';
+    return `<div class="acc-group" style="--dot:${c}">
+      <div class="acc-group-head"><h3>${title}</h3><span class="muted-11">${list.length} account${list.length === 1 ? '' : 's'}</span></div>
+      ${list.map(a => `<button type="button" class="acc-row" data-acc="${esc(a.id)}">
+        <span class="acc-badge"><svg class="ic ic-18"><use href="#i-${KINDS[a.kind].icon}"/></svg></span>
+        <span class="acc-text"><b>${esc(a.name)}</b><span>${KINDS[a.kind].label}</span></span>
+        <span class="acc-amt" style="color:${c}">${krw(a.balance)}</span></button>`).join('')}
+    </div>`;
+  }).join('') || emptyCard('No accounts yet', 'Add an account to track your net worth.', false);
+}
+$('#accGroups').addEventListener('click', e => { const r = e.target.closest('[data-acc]'); if (r) openAcc(accounts.find(a => a.id === r.dataset.acc)); });
+document.querySelectorAll('[data-add-account]').forEach(b => b.addEventListener('click', () => openAcc()));
+
+/* ============ Profile ============ */
+function ageOn(iso, on = TODAY) {
+  const [y, m, d] = iso.split('-').map(Number), [ty, tm, td] = on.split('-').map(Number);
+  return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
+}
+function renderProfile() {
+  $('#profileAccCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
+  $('#birth').value = birth;
+  $('#age').textContent = `· ${ageOn(birth)} yrs`;
+}
+$('#toReport').addEventListener('click', () => setPage('report'));
+$('#birth').addEventListener('change', e => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) || e.target.value > TODAY) { e.target.value = birth; return; }
+  birth = e.target.value;
+  try { localStorage.setItem(BIRTH_KEY, birth); } catch (err) { /* ignore */ }
+  renderProfile();
+});
+$('#birth').closest('.birth').addEventListener('click', () => { try { $('#birth').showPicker(); } catch (e) { $('#birth').focus(); } });
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Quote for CSV, and defuse cells a spreadsheet would run as a formula.
+const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const say = msg => { $('#dataMsg').textContent = msg; };
+$('#exportCsv').addEventListener('click', () => {
+  const rows = [['date', 'type', 'category', 'merchant', 'amount_krw', 'tags', 'note'],
+    ...[...entries].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.type, catOf(t.cat).name, t.merchant, t.amount, t.tags.map(x => '#' + x).join(' '), t.note])];
+  download('pulselog-entries.csv', '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+  say(`Exported ${entries.length} entries.`);
+});
+$('#backupJson').addEventListener('click', () => {
+  download('pulselog-backup.json', JSON.stringify({ app: 'pulselog', version: 2, entries, accounts, birth }, null, 2), 'application/json');
+  say('Backup downloaded.');
+});
+
+// Restore only accepts well-formed records, so a bad file can't break the app.
+const okEntry = t => t && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (t.type === 'expense' || t.type === 'income') &&
+  Number.isFinite(t.amount) && t.amount > 0 && typeof t.merchant === 'string' && ALL_CATS.some(c => c.id === t.cat);
+const okAcc = a => a && typeof a.name === 'string' && (a.side === 'asset' || a.side === 'liability') && Number.isFinite(a.balance) && KINDS[a.kind];
+$('#restoreBtn').addEventListener('click', () => $('#restoreFile').click());
+$('#restoreFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const list = Array.isArray(data) ? data : data.entries;
+    if (!Array.isArray(list) || !list.length || !list.every(okEntry)) throw new Error('bad');
+    entries = list.map((t, i) => ({ id: String(t.id || 'r' + i), date: t.date, type: t.type, cat: t.cat, merchant: t.merchant.slice(0, 60),
+      amount: Math.round(t.amount), tags: Array.isArray(t.tags) ? t.tags.map(String) : [], note: String(t.note || '') }));
+    if (Array.isArray(data.accounts) && data.accounts.every(okAcc)) accounts = data.accounts.map((a, i) => ({ ...a, id: String(a.id || 'ra' + i) }));
+    if (typeof data.birth === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.birth)) { birth = data.birth; try { localStorage.setItem(BIRTH_KEY, birth); } catch (err) { /* ignore */ } }
+    persist(); persistAcc(); render();
+    say(`Restored ${entries.length} entries and ${accounts.length} accounts.`);
+  } catch (err) {
+    say('That file isn\'t a PulseLog backup, so nothing was changed.');
+  }
+});
+
+/* ============ Pages ============ */
+const PAGES = {
+  dash: { render: () => renderDash() },
+  tx: { title: 'Transactions', sub: 'Every entry, in one place.', add: true, render: () => renderTx() },
+  report: { title: 'Report', sub: 'Track your net worth and account balances.', render: () => renderReport() },
+  profile: { title: 'Profile', sub: 'Manage your accounts, preferences, and data.', render: () => renderProfile() },
+};
+
 function render() {
-  const { y, m } = view;
+  const { y, m, page } = view, cfg = PAGES[page];
   $('#monthLabel').textContent = `${MONTHS_LONG[m]} ${y}`;
   $('#prevMonth').disabled = ym(y, m) <= ym(FIRST.y, FIRST.m);
   $('#nextMonth').disabled = ym(y, m) >= ym(TY, TM - 1);
-  $('#page-dash').hidden = view.page !== 'dash';
-  $('#page-other').hidden = view.page === 'dash';
-  if (view.page === 'dash') renderDash(); else renderOther();
+  Object.keys(PAGES).forEach(p => { $(`#page-${p}`).hidden = p !== page; });
+  $('#pageHead').hidden = page === 'dash';
+  $('#pageTitle').textContent = cfg.title || '';
+  $('#pageSub').textContent = cfg.sub || '';
+  $('#headAdd').hidden = !cfg.add;
+  document.querySelector('.fab-area').hidden = page !== 'dash';
+  // The month switcher sits in the header on Dashboard and under the controls on Transactions.
+  const bar = $('#monthBar');
+  bar.hidden = page !== 'dash' && page !== 'tx';
+  (page === 'tx' ? $('#txMonthSlot') : $('.top')).append(bar);
+  cfg.render();
+}
+
+function setPage(page) {
+  view.page = page;
+  document.querySelectorAll('.tab').forEach(t => {
+    if (t.dataset.page === page) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
+  render();
+  window.scrollTo(0, 0);
 }
 
 /* ============ Navigation ============ */
 function goMonth(step) {
   const d = new Date(view.y, view.m + step, 1);
   view.y = d.getFullYear(); view.m = d.getMonth(); view.day = null;
+  tx.day = elapsed(view.y, view.m) || 1;
   render();
 }
 $('#prevMonth').addEventListener('click', () => goMonth(-1));
 $('#nextMonth').addEventListener('click', () => goMonth(1));
-
-document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
-  view.page = tab.dataset.page;
-  document.querySelectorAll('.tab').forEach(t => t.toggleAttribute('aria-current', t === tab));
-  tab.setAttribute('aria-current', 'page');
-  render();
-  window.scrollTo(0, 0);
-}));
+document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => setPage(tab.dataset.page)));
 
 $('#dayPlot').addEventListener('click', e => {
   const col = e.target.closest('[data-day]');
@@ -392,8 +646,60 @@ $('#dayPlot').addEventListener('click', e => {
 
 const byId = id => entries.find(t => t.id === id);
 $('#bigTile').addEventListener('click', e => { const t = byId(e.currentTarget.dataset.id); if (t) openSheet(t); });
-$('#recentList').addEventListener('click', e => { const row = e.target.closest('[data-id]'); if (row) openSheet(byId(row.dataset.id)); });
 $('#addBtn').addEventListener('click', () => openSheet());
+$('#headAdd').addEventListener('click', () => openSheet());
+
+/* ============ Bottom sheets (shared) ============ */
+let opener = null;
+function openDialog(d) {
+  opener = document.activeElement;
+  d.classList.remove('closing');
+  d.style.transform = '';
+  d.showModal();
+}
+function closeDialog(d) {
+  if (!d.open || d.classList.contains('closing')) return;
+  d.classList.add('closing');
+  const done = () => { d.classList.remove('closing'); d.close(); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) done();
+  else d.addEventListener('animationend', done, { once: true });
+}
+// Second tap confirms, instead of a browser dialog.
+function twoTap(btn, onConfirm) {
+  const label = btn.querySelector('span');
+  const idle = label.textContent;
+  btn.disarm = () => { clearTimeout(btn.timer); btn.classList.remove('confirm'); label.textContent = idle; };
+  btn.addEventListener('click', () => {
+    if (!btn.classList.contains('confirm')) {
+      btn.classList.add('confirm');
+      label.textContent = 'Tap again to confirm';
+      btn.timer = setTimeout(btn.disarm, 3000);
+      return;
+    }
+    btn.disarm();
+    onConfirm();
+  });
+}
+document.querySelectorAll('dialog.sheet').forEach(d => {
+  d.addEventListener('close', () => { if (opener && opener.isConnected) opener.focus(); });
+  d.addEventListener('cancel', e => { e.preventDefault(); closeDialog(d); });   // Esc
+  d.addEventListener('click', e => { if (e.target === d) closeDialog(d); });    // scrim
+  d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeDialog(d)));
+
+  // Drag the handle down to dismiss.
+  const handle = d.querySelector('.handle-area');
+  let dragY = null;
+  handle.addEventListener('pointerdown', e => { dragY = e.clientY; handle.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
+  handle.addEventListener('pointermove', e => { if (dragY != null) d.style.transform = `translateY(${Math.max(0, e.clientY - dragY)}px)`; });
+  handle.addEventListener('pointerup', e => {
+    if (dragY == null) return;
+    const moved = e.clientY - dragY;
+    dragY = null;
+    d.style.transition = 'transform .2s ease';
+    if (moved > 90) d.close();   // already off-screen: skip the slide-out animation
+    d.style.transform = '';
+  });
+});
 
 /* ============ Entry sheet ============ */
 const sheet = $('#sheet'), form = $('#entryForm');
@@ -401,7 +707,7 @@ const f = {
   amount: $('#fAmount'), merchant: $('#fMerchant'), date: $('#fDate'), cat: $('#fCat'),
   catDot: $('#fCatDot'), tag: $('#fTag'), tagList: $('#tagList'), note: $('#fNote'),
 };
-let editing = null, tags = [], opener = null;
+let editing = null, tags = [];
 
 const typeVal = () => form.elements.type.value;
 const parseAmount = s => +String(s).replace(/[^\d]/g, '') || 0;
@@ -429,9 +735,9 @@ function addTag(raw) {
   paintTags();
 }
 function clearErrors() {
-  form.querySelectorAll('.field.invalid').forEach(x => x.classList.remove('invalid'));
-  form.querySelectorAll('.err').forEach(x => (x.textContent = ''));
-  form.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
+  document.querySelectorAll('.field.invalid').forEach(x => x.classList.remove('invalid'));
+  document.querySelectorAll('.err').forEach(x => (x.textContent = ''));
+  document.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
 }
 
 // Smart pick: the latest bill tagged #recurring, ready to log again with one tap.
@@ -452,9 +758,8 @@ function fill(t) {
 
 function openSheet(t) {
   editing = t || null;
-  opener = document.activeElement;
   clearErrors();
-  resetDelete();
+  delBtn.disarm();
   fill(t || { type: 'expense', date: ym(view.y, view.m) === ym(TY, TM - 1) ? TODAY : `${ym(view.y, view.m)}-01` });
 
   $('#sheetTitle').textContent = t ? 'Edit entry' : 'Add entry';
@@ -471,23 +776,12 @@ function openSheet(t) {
     $('#repeatUse').onclick = () => { fill({ ...pick, date: f.date.value }); f.amount.focus(); };
   }
 
-  sheet.classList.remove('closing');
-  sheet.style.transform = '';
-  sheet.showModal();
+  openDialog(sheet);
   (t ? f.merchant : f.amount).focus();
 }
 
-function closeSheet() {
-  if (!sheet.open || sheet.classList.contains('closing')) return;
-  sheet.classList.add('closing');
-  const done = () => { sheet.classList.remove('closing'); sheet.close(); };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) done();
-  else sheet.addEventListener('animationend', done, { once: true });
-}
-sheet.addEventListener('close', () => { editing = null; if (opener && opener.isConnected) opener.focus(); });
-sheet.addEventListener('cancel', e => { e.preventDefault(); closeSheet(); });     // Esc
-sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });  // scrim
-$('#closeSheet').addEventListener('click', closeSheet);
+const closeSheet = () => closeDialog(sheet);
+sheet.addEventListener('close', () => { editing = null; });
 
 form.addEventListener('change', e => {
   if (e.target.name === 'type') fillCats(typeVal(), f.cat.value);
@@ -540,43 +834,69 @@ form.addEventListener('submit', e => {
   closeSheet();
 });
 
-// Delete asks for a second tap instead of a browser dialog.
 const delBtn = $('#deleteBtn');
-let delTimer = 0;
-function resetDelete() {
-  clearTimeout(delTimer);
-  delBtn.classList.remove('confirm');
-  delBtn.querySelector('span').textContent = 'Delete';
-}
-delBtn.addEventListener('click', () => {
+twoTap(delBtn, () => {
   if (!editing) return;
-  if (!delBtn.classList.contains('confirm')) {
-    delBtn.classList.add('confirm');
-    delBtn.querySelector('span').textContent = 'Tap to confirm';
-    delTimer = setTimeout(resetDelete, 3000);
-    return;
-  }
   entries = entries.filter(t => t !== editing);
   persist();
   render();
   closeSheet();
 });
 
-// Drag the handle down to dismiss.
-const handle = $('#handle');
-let dragY = null;
-handle.addEventListener('pointerdown', e => { dragY = e.clientY; handle.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; });
-handle.addEventListener('pointermove', e => {
-  if (dragY == null) return;
-  sheet.style.transform = `translateY(${Math.max(0, e.clientY - dragY)}px)`;
+/* ============ Account sheet ============ */
+const accSheet = $('#accSheet'), accForm = $('#accForm');
+const accDel = $('#accDelete');
+let accEditing = null;
+const sideVal = () => accForm.elements.side.value;
+function fillKinds(side, kind) {
+  const opts = Object.entries(KINDS).filter(([, k]) => k.side === side);
+  $('#aKind').innerHTML = opts.map(([id, k]) => `<option value="${id}">${k.label}</option>`).join('');
+  $('#aKind').value = opts.some(([id]) => id === kind) ? kind : opts[0][0];
+}
+function openAcc(a) {
+  accEditing = a || null;
+  clearErrors();
+  accForm.elements.side.value = a ? a.side : 'asset';
+  fillKinds(accForm.elements.side.value, a && a.kind);
+  $('#aName').value = a ? a.name : '';
+  $('#aBalance').value = a ? a.balance.toLocaleString('en-US') : '';
+  $('#accTitle').textContent = a ? 'Edit account' : 'New account';
+  $('#accSub').textContent = a ? 'Update the account details used in your net worth.' : 'Add an account to your net worth.';
+  accDel.disarm();
+  accDel.hidden = !a;
+  openDialog(accSheet);
+  $('#aName').focus();
+}
+accForm.addEventListener('change', e => { if (e.target.name === 'side') fillKinds(sideVal(), $('#aKind').value); });
+$('#aBalance').addEventListener('input', e => {
+  const n = parseAmount(e.target.value);
+  e.target.value = n ? Math.min(n, 999999999999).toLocaleString('en-US') : '';
 });
-handle.addEventListener('pointerup', e => {
-  if (dragY == null) return;
-  const moved = e.clientY - dragY;
-  dragY = null;
-  sheet.style.transition = 'transform .2s ease';
-  if (moved > 90) sheet.close();   // already off-screen: skip the slide-out animation
-  sheet.style.transform = '';
+accForm.addEventListener('submit', e => {
+  e.preventDefault();
+  clearErrors();
+  const name = $('#aName').value.trim();
+  if (!name) { invalid($('#aName'), '#eAName', 'Give the account a name.').focus(); return; }
+  const data = { name, side: sideVal(), kind: $('#aKind').value, balance: parseAmount($('#aBalance').value) };
+  if (accEditing) Object.assign(accEditing, data);
+  else accounts.push({ id: 'ua' + Date.now().toString(36), ...data });
+  persistAcc();
+  render();
+  closeDialog(accSheet);
+});
+twoTap(accDel, () => {
+  if (!accEditing) return;
+  accounts = accounts.filter(a => a !== accEditing);
+  persistAcc();
+  render();
+  closeDialog(accSheet);
+});
+
+twoTap($('#resetData'), () => {
+  try { [KEY, ACC_KEY, BIRTH_KEY].forEach(k => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
+  entries = sampleData(); accounts = sampleAccounts(); birth = '2001-03-14';
+  render();
+  say('Sample data restored.');
 });
 
 render();
